@@ -49,7 +49,7 @@ jobs:
           REDIS_URL: redis://localhost:6379
         run: |
           npm ci
-          npx prisma contract emit --output ./src/prisma/schema.json
+          npx prisma contract emit --outputPath ./src/prisma/schema.json
           npm run build
           npm test
 
