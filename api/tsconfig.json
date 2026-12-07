@@ -13,5 +13,5 @@
       "node"
     ]
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*", "src/test/**/*"],
 }
