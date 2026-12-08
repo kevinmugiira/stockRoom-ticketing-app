@@ -1,21 +1,697 @@
 // use prisma-8
+// StockRoom / Kashvi Apparel Retail — proposed Prisma 8 data contract
+// Location: api/src/prisma/schema.prisma
+//
+// IMPORTANT:
+// - This file follows the repository's Prisma 8 contract convention.
+// - This is the proposed integrated StockRoom data contract.
+// - Contract emission, migration checks, database initialization, and
+//   database verification have succeeded with the installed Prisma 8 RC toolchain.
+// - Team review and confirmation of unresolved BRD decisions are still required.
+// - IDs are Int consistently. Tenant-scoped composite relations are used where
+//   practical to prevent cross-company references.
+// - Stock quantities are whole pieces. Stock is derived from Movement rows.
+// - Do not add update/delete application operations for Movement.
 
-model User {
-  id        Int                @id @default(autoincrement())
-  email     String             @unique
-  username  String?
-  name      String?
-  posts     Post[]
-  createdAt DateTime           @default(now()) @onCreate(now())
-  updatedAt temporal.UpdatedAt
+enum SiteType {
+  STORE
+  OUTLET
+  GODOWN
+  OTHER
 }
 
+enum StaffRole {
+  ADMINISTRATOR
+  GODOWN_IN_CHARGE
+  MERCHANDISER
+  STORE_MANAGER
+  STORE_STAFF
+  VIEWER
+}
+
+enum LocationType {
+  FLOOR
+  ROOM
+  ZONE
+  RACK
+  SHELF
+  BIN
+  OTHER
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  APPROVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum ReceiptStatus {
+  POSTED
+  VOIDED
+}
+
+enum TransferStatus {
+  DRAFT
+  DISPATCHED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum CountStatus {
+  DRAFT
+  IN_PROGRESS
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ReservationType {
+  CUSTOMER_HOLD
+  ALTERATION
+}
+
+enum ReservationStatus {
+  ACTIVE
+  RELEASED
+  FULFILLED
+  EXPIRED
+}
+
+enum MovementType {
+  OPENING_STOCK
+  PURCHASE_RECEIPT
+  TRANSFER_DISPATCH
+  TRANSFER_RECEIPT
+  COUNT_ADJUSTMENT
+  MANUAL_ADJUSTMENT
+  DAILY_SOLD_ENTRY
+  REVERSAL
+}
+
+enum MovementSourceType {
+  OPENING_STOCK_IMPORT
+  PURCHASE_RECEIPT
+  TRANSFER
+  STOCK_COUNT
+  MANUAL_ADJUSTMENT
+  DAILY_SOLD_ENTRY
+  REVERSAL
+}
+
+enum ImportStatus {
+  DRAFT
+  VALIDATING
+  READY
+  POSTED
+  FAILED
+}
+
+enum ImportQuantityUnit {
+  PIECES
+  SETS
+}
+
+model Tenant {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @onCreate(now())
+  updatedAt temporal.UpdatedAt
+
+  memberships StaffMembership[]
+  sites       Site[]
+  locations   StockLocation[]
+  styles      Style[]
+  colours     Colour[]
+  sizes       Size[]
+  skus        Sku[]
+  suppliers   Supplier[]
+  movements   Movement[]
+  purchaseOrders PurchaseOrder[]
+  receipts    GoodsReceipt[]
+  transfers   StockTransfer[]
+  counts      StockCount[]
+  reservations StockReservation[]
+  packDefinitions PackDefinition[]
+  packComponents PackComponent[]
+  purchaseOrderLines PurchaseOrderLine[]
+  receiptLines GoodsReceiptLine[]
+  transferLines StockTransferLine[]
+  countLines StockCountLine[]
+  importRows OpeningStockImportRow[]
+
+  @@unique([id, code])
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  username     String?  @unique
+  name         String?
+  passwordHash String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @onCreate(now())
+  updatedAt    temporal.UpdatedAt
+
+  memberships StaffMembership[]
+  posts       Post[]
+}
+
+// A person may belong to more than one company. Their role and site assignments
+// are company-specific. Authentication identifies User; authorization uses this
+// tenant-scoped membership.
+model StaffMembership {
+  id        Int       @id @default(autoincrement())
+  tenantId  Int
+  userId    Int
+  role      StaffRole
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now()) @onCreate(now())
+  updatedAt temporal.UpdatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  user      User   @relation(fields: [userId], references: [id])
+  sites     StaffSite[]
+  movements Movement[] @relation("MovementActor")
+  createdPurchaseOrders PurchaseOrder[] @relation("PurchaseOrderCreator")
+  receivedReceipts GoodsReceipt[] @relation("ReceiptReceiver")
+  createdTransfers StockTransfer[] @relation("TransferCreator")
+  dispatchedTransfers StockTransfer[] @relation("TransferDispatcher")
+  receivedTransfers StockTransfer[] @relation("TransferReceiver")
+  createdCounts StockCount[] @relation("CountCreator")
+  approvedCounts StockCount[] @relation("CountApprover")
+  createdReservations StockReservation[] @relation("ReservationCreator")
+  createdImports OpeningStockImport[] @relation("ImportCreator")
+
+  @@unique([tenantId, userId])
+  @@unique([tenantId, id])
+  @@index([tenantId, role, isActive])
+}
+
+model Site {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  code      String
+  name      String
+  siteType  SiteType
+  address   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @onCreate(now())
+  updatedAt temporal.UpdatedAt
+
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  staff        StaffSite[]
+  locations    StockLocation[]
+  movements    Movement[]
+  purchaseOrders PurchaseOrder[]
+  receipts     GoodsReceipt[]
+  outgoingTransfers StockTransfer[] @relation("TransferFromSite")
+  incomingTransfers StockTransfer[] @relation("TransferToSite")
+  counts       StockCount[]
+  reservations StockReservation[]
+  importRows OpeningStockImportRow[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, siteType, isActive])
+}
+
+model StaffSite {
+  id           Int @id @default(autoincrement())
+  tenantId     Int
+  membershipId Int
+  siteId       Int
+
+  membership StaffMembership @relation(fields: [tenantId, membershipId], references: [tenantId, id])
+  site       Site             @relation(fields: [tenantId, siteId], references: [tenantId, id])
+
+  @@unique([tenantId, membershipId, siteId])
+  @@index([tenantId, siteId])
+}
+
+// Physical subdivisions such as floors, zones, racks, shelves and bins.
+// A location belongs to exactly one site. Parent-child hierarchy is optional.
+model StockLocation {
+  id        Int          @id @default(autoincrement())
+  tenantId  Int
+  siteId    Int
+  parentId  Int?
+  code      String
+  name      String
+  type      LocationType
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now()) @onCreate(now())
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  site      Site   @relation(fields: [tenantId, siteId], references: [tenantId, id])
+  parent    StockLocation? @relation("LocationHierarchy", fields: [tenantId, siteId, parentId], references: [tenantId, siteId, id])
+  children  StockLocation[] @relation("LocationHierarchy")
+  movements Movement[]
+
+  @@unique([tenantId, siteId, id])
+  @@unique([tenantId, siteId, code])
+  @@index([tenantId, siteId, parentId])
+}
+
+model Style {
+  id             Int      @id @default(autoincrement())
+  tenantId       Int
+  code           String
+  name           String
+  category       String?
+  fabric         String?
+  supplierId     Int?
+  season         String?
+  mrp            NumericString(12, 2)
+  isDiscontinued Boolean  @default(false)
+  createdAt      DateTime @default(now()) @onCreate(now())
+  updatedAt      temporal.UpdatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  supplier Supplier? @relation(fields: [tenantId, supplierId], references: [tenantId, id])
+  skus   Sku[]
+  packDefinitions PackDefinition[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, name])
+  @@index([tenantId, season, isDiscontinued])
+}
+
+model Colour {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  code      String?
+  name      String
+  createdAt DateTime @default(now()) @onCreate(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  skus   Sku[]
+  packDefinitions PackDefinition[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, name])
+}
+
+model Size {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  code      String
+  label     String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now()) @onCreate(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  skus   Sku[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, sortOrder])
+}
+
+// One SKU is exactly one style + colour + size.
+// SKU code and style code are unique within a tenant/company, not globally.
+model Sku {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  styleId   Int
+  colourId  Int
+  sizeId    Int
+  code      String
+  barcode   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @onCreate(now())
+
+  tenant  Tenant @relation(fields: [tenantId], references: [id])
+  style   Style  @relation(fields: [tenantId, styleId], references: [tenantId, id])
+  colour  Colour @relation(fields: [tenantId, colourId], references: [tenantId, id])
+  size    Size   @relation(fields: [tenantId, sizeId], references: [tenantId, id])
+  movements Movement[]
+  purchaseOrderLines PurchaseOrderLine[]
+  receiptLines GoodsReceiptLine[]
+  transferLines StockTransferLine[]
+  countLines StockCountLine[]
+  reservations StockReservation[]
+  packComponents PackComponent[]
+  importRows OpeningStockImportRow[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@unique([tenantId, styleId, colourId, sizeId])
+  @@index([tenantId, styleId])
+  @@index([tenantId, barcode])
+}
+
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  tenantId  Int
+  code      String
+  name      String
+  contact   String?
+  phone     String?
+  email     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @onCreate(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  purchaseOrders PurchaseOrder[]
+  styles Style[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, name])
+}
+
+model PurchaseOrder {
+  id          Int @id @default(autoincrement())
+  tenantId    Int
+  siteId      Int
+  supplierId  Int
+  createdById Int
+  orderNumber String
+  status      PurchaseOrderStatus @default(DRAFT)
+  orderedAt   DateTime @default(now())
+  expectedAt  DateTime?
+  notes       String?
+  createdAt   DateTime @default(now()) @onCreate(now())
+  updatedAt   temporal.UpdatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  site      Site @relation(fields: [tenantId, siteId], references: [tenantId, id])
+  supplier  Supplier @relation(fields: [tenantId, supplierId], references: [tenantId, id])
+  createdBy StaffMembership @relation("PurchaseOrderCreator", fields: [tenantId, createdById], references: [tenantId, id])
+  lines     PurchaseOrderLine[]
+  receipts  GoodsReceipt[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderNumber])
+  @@index([tenantId, siteId, status])
+}
+
+model PurchaseOrderLine {
+  id                 Int @id @default(autoincrement())
+  tenantId           Int
+  purchaseOrderId    Int
+  skuId              Int
+  quantityOrdered    Int
+  unitCost            NumericString(12, 2)
+
+  tenant        Tenant @relation(fields: [tenantId], references: [id])
+  purchaseOrder PurchaseOrder @relation(fields: [tenantId, purchaseOrderId], references: [tenantId, id])
+  sku           Sku @relation(fields: [tenantId, skuId], references: [tenantId, id])
+  receiptLines  GoodsReceiptLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, purchaseOrderId, skuId])
+  @@index([tenantId, skuId])
+}
+
+model GoodsReceipt {
+  id              Int @id @default(autoincrement())
+  tenantId        Int
+  purchaseOrderId Int
+  siteId          Int
+  receivedById    Int
+  challanNumber   String
+  status          ReceiptStatus @default(POSTED)
+  receivedAt      DateTime @default(now())
+  createdAt       DateTime @default(now()) @onCreate(now())
+
+  tenant        Tenant @relation(fields: [tenantId], references: [id])
+  purchaseOrder PurchaseOrder @relation(fields: [tenantId, purchaseOrderId], references: [tenantId, id])
+  site          Site @relation(fields: [tenantId, siteId], references: [tenantId, id])
+  receivedBy    StaffMembership @relation("ReceiptReceiver", fields: [tenantId, receivedById], references: [tenantId, id])
+  lines         GoodsReceiptLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, challanNumber])
+  @@index([tenantId, siteId, receivedAt])
+}
+
+model GoodsReceiptLine {
+  id                    Int @id @default(autoincrement())
+  tenantId              Int
+  receiptId             Int
+  purchaseOrderLineId   Int
+  skuId                 Int
+  quantityPieces        Int
+  packDefinitionId      Int?
+  setsReceived          Int?
+
+  tenant            Tenant @relation(fields: [tenantId], references: [id])
+  receipt           GoodsReceipt @relation(fields: [tenantId, receiptId], references: [tenantId, id])
+  purchaseOrderLine PurchaseOrderLine @relation(fields: [tenantId, purchaseOrderLineId], references: [tenantId, id])
+  sku               Sku @relation(fields: [tenantId, skuId], references: [tenantId, id])
+  packDefinition    PackDefinition? @relation(fields: [tenantId, packDefinitionId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, receiptId])
+  @@index([tenantId, purchaseOrderLineId])
+}
+
+// A transfer is dispatched from one site and received at another.
+// Actual received quantities are recorded separately from dispatched quantities.
+model StockTransfer {
+  id                Int @id @default(autoincrement())
+  tenantId          Int
+  transferNumber    String
+  fromSiteId        Int
+  toSiteId          Int
+  createdById       Int
+  dispatchedById    Int?
+  receivedById      Int?
+  status            TransferStatus @default(DRAFT)
+  dispatchedAt      DateTime?
+  receivedAt        DateTime?
+  createdAt         DateTime @default(now()) @onCreate(now())
+
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  fromSite     Site @relation("TransferFromSite", fields: [tenantId, fromSiteId], references: [tenantId, id])
+  toSite       Site @relation("TransferToSite", fields: [tenantId, toSiteId], references: [tenantId, id])
+  createdBy    StaffMembership @relation("TransferCreator", fields: [tenantId, createdById], references: [tenantId, id])
+  dispatchedBy StaffMembership? @relation("TransferDispatcher", fields: [tenantId, dispatchedById], references: [tenantId, id])
+  receivedBy  StaffMembership? @relation("TransferReceiver", fields: [tenantId, receivedById], references: [tenantId, id])
+  lines       StockTransferLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transferNumber])
+  @@index([tenantId, status, createdAt])
+}
+
+model StockTransferLine {
+  id                Int @id @default(autoincrement())
+  tenantId          Int
+  transferId        Int
+  skuId             Int
+  quantityDispatched Int?
+  quantityReceived   Int?
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  transfer StockTransfer @relation(fields: [tenantId, transferId], references: [tenantId, id])
+  sku      Sku @relation(fields: [tenantId, skuId], references: [tenantId, id])
+  movements Movement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transferId, skuId])
+}
+
+model StockCount {
+  id             Int @id @default(autoincrement())
+  tenantId       Int
+  siteId         Int
+  countNumber    String
+  status         CountStatus @default(DRAFT)
+  createdById    Int
+  approvedById   Int?
+  startedAt      DateTime?
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  createdAt      DateTime @default(now()) @onCreate(now())
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  site      Site @relation(fields: [tenantId, siteId], references: [tenantId, id])
+  createdBy StaffMembership @relation("CountCreator", fields: [tenantId, createdById], references: [tenantId, id])
+  approvedBy StaffMembership? @relation("CountApprover", fields: [tenantId, approvedById], references: [tenantId, id])
+  lines     StockCountLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, countNumber])
+  @@index([tenantId, siteId, status])
+}
+
+model StockCountLine {
+  id                    Int @id @default(autoincrement())
+  tenantId              Int
+  countId               Int
+  skuId                 Int
+  systemQuantityAtStart Int
+  countedQuantity       Int?
+  notes                 String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  count  StockCount @relation(fields: [tenantId, countId], references: [tenantId, id])
+  sku    Sku @relation(fields: [tenantId, skuId], references: [tenantId, id])
+  movements Movement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, countId, skuId])
+}
+
+model StockReservation {
+  id            Int @id @default(autoincrement())
+  tenantId      Int
+  siteId        Int
+  skuId         Int
+  createdById   Int
+  type          ReservationType
+  status        ReservationStatus @default(ACTIVE)
+  quantity      Int
+  reason        String?
+  expiresAt     DateTime?
+  releasedAt    DateTime?
+  createdAt     DateTime @default(now()) @onCreate(now())
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  site      Site @relation(fields: [tenantId, siteId], references: [tenantId, id])
+  sku       Sku @relation(fields: [tenantId, skuId], references: [tenantId, id])
+  createdBy StaffMembership @relation("ReservationCreator", fields: [tenantId, createdById], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, siteId, skuId, status])
+  @@index([tenantId, status, expiresAt])
+}
+
+// Pack ratios represent set composition (e.g. S=1, M=2, L=2, XL=2, XXL=1).
+// A set receipt is expanded into piece quantities before posting ledger movements.
+model PackDefinition {
+  id        Int @id @default(autoincrement())
+  tenantId  Int
+  styleId   Int
+  colourId  Int
+  code      String
+  name      String?
+  isActive  Boolean @default(true)
+  createdAt DateTime @default(now()) @onCreate(now())
+
+  tenant     Tenant @relation(fields: [tenantId], references: [id])
+  style      Style @relation(fields: [tenantId, styleId], references: [tenantId, id])
+  colour     Colour @relation(fields: [tenantId, colourId], references: [tenantId, id])
+  components PackComponent[]
+  receiptLines GoodsReceiptLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, styleId, colourId])
+}
+
+model PackComponent {
+  id                Int @id @default(autoincrement())
+  tenantId          Int
+  packDefinitionId  Int
+  skuId             Int
+  piecesPerSet      Int
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  pack PackDefinition @relation(fields: [tenantId, packDefinitionId], references: [tenantId, id])
+  sku  Sku @relation(fields: [tenantId, skuId], references: [tenantId, id])
+
+  @@unique([tenantId, packDefinitionId, skuId])
+}
+
+model Movement {
+  id                 Int @id @default(autoincrement())
+  tenantId           Int
+  skuId              Int
+  siteId             Int
+  locationId         Int?
+  actorMembershipId  Int
+  transferLineId     Int?
+  countLineId        Int?
+  quantityDelta      Int
+  type               MovementType
+  sourceType         MovementSourceType
+  sourceId           Int?
+  reason             String
+  idempotencyKey     String
+  requestFingerprint String
+  reversalOfId       Int?
+  createdAt          DateTime @default(now()) @onCreate(now())
+
+  tenant       Tenant @relation(fields: [tenantId], references: [id])
+  sku          Sku @relation(fields: [tenantId, skuId], references: [tenantId, id])
+  site         Site @relation(fields: [tenantId, siteId], references: [tenantId, id])
+  location     StockLocation? @relation(fields: [tenantId, siteId, locationId], references: [tenantId, siteId, id])
+  actor        StaffMembership @relation("MovementActor", fields: [tenantId, actorMembershipId], references: [tenantId, id])
+  transferLine StockTransferLine? @relation(fields: [tenantId, transferLineId], references: [tenantId, id])
+  countLine    StockCountLine? @relation(fields: [tenantId, countLineId], references: [tenantId, id])
+  reversalOf   Movement? @relation("MovementReversal", fields: [tenantId, reversalOfId], references: [tenantId, id])
+  reversals    Movement[] @relation("MovementReversal")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, skuId, siteId, createdAt])
+  @@index([tenantId, siteId, createdAt])
+  @@index([tenantId, sourceType, sourceId])
+}
+
+model OpeningStockImport {
+  id             Int @id @default(autoincrement())
+  tenantId       Int
+  createdById    Int
+  fileName       String
+  fileChecksum   String
+  status         ImportStatus @default(DRAFT)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime @default(now()) @onCreate(now())
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  createdBy StaffMembership @relation("ImportCreator", fields: [tenantId, createdById], references: [tenantId, id])
+  rows      OpeningStockImportRow[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, fileChecksum])
+  @@index([tenantId, status, createdAt])
+}
+
+model OpeningStockImportRow {
+  id              Int @id @default(autoincrement())
+  tenantId        Int
+  importId        Int
+  sourceRowNumber Int
+  rawRow          Json
+  siteId          Int?
+  skuId           Int?
+  sourceQuantity  Int?
+  quantityUnit    ImportQuantityUnit?
+  resolvedPieces  Int?
+  status          String
+  exclusionReason String?
+  createdAt       DateTime @default(now()) @onCreate(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  import OpeningStockImport @relation(fields: [tenantId, importId], references: [tenantId, id])
+  site   Site? @relation(fields: [tenantId, siteId], references: [tenantId, id])
+  sku    Sku? @relation(fields: [tenantId, skuId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, importId, sourceRowNumber])
+  @@index([tenantId, skuId])
+}
+
+// Kept from the starter schema.
 model Post {
-  id        Int                @id @default(autoincrement())
+  id        Int      @id @default(autoincrement())
   title     String
   content   String?
-  author    User               @relation(fields: [authorId], references: [id])
+  author    User     @relation(fields: [authorId], references: [id])
   authorId  Int
-  createdAt DateTime           @default(now()) @onCreate(now())
+  createdAt DateTime @default(now()) @onCreate(now())
   updatedAt temporal.UpdatedAt
 }

@@ -10,7 +10,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsx --test test/**/*.test.ts",
+    "test": "tsx --test src/test/**/*.test.ts",
     "contract:emit": "prisma contract emit"
   },
   "keywords": [],
