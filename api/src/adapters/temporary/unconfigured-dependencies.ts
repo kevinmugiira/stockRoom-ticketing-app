@@ -10,7 +10,7 @@ import type { SiteContract } from '../../contracts/site.contract';
 
 export class DependencyNotConfiguredError extends Error {
     constructor(dependency: 'ProductContract' | 'SiteContract') {
-        super('${dependency} has not been configured yet.');
+        super(`${dependency} has not been configured yet.`);
         this.name = "DependencyNotConfiguredError";
     }
 }

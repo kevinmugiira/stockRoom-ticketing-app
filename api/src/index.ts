@@ -5,6 +5,32 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import Redis from 'ioredis';
 
+import { pool } from './prisma/db';
+
+import {
+    PostgresStockLedgerRepository,
+} from './adapters/postgres/postgres-stock-ledger.repository';
+
+import {
+    PostgresProductAdapter,
+    PostgresSiteAdapter,
+} from './adapters/postgres/postgres-stock-reference.adapters';
+
+import { StockLedgerService } from './modules/stock-movements/stocke-ledger.service';
+
+const stockLedgerRepository = new PostgresStockLedgerRepository(pool);
+
+const productAdapter = new PostgresProductAdapter(pool);
+
+const siteAdapter = new PostgresSiteAdapter(pool);
+
+
+const stockLedgerService = new StockLedgerService(
+    stockLedgerRepository,
+    productAdapter,
+    siteAdapter
+);
+
 dotenv.config();
 
 const app = express();

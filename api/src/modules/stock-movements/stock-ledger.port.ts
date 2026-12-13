@@ -7,7 +7,7 @@ export interface AppendStockMovementInput extends StockScope {
     readonly quantityDelta: number;
     readonly reference: StockMovement['reference'];
     readonly reason: string;
-    readonly actorId: string;
+    readonly actorUserId: string;
     readonly idempotencyKey: string;
     readonly requestFingerprint: string;
 }
@@ -28,5 +28,7 @@ export interface StockLedgerTransaction {
  * Repository for appending stock movements to the ledger
  */
 export interface StockLedgerRepository {
-    transaction<T>(work: (tx: StockLedgerTransaction) => Promise<T>): Promise<T>;
+    transaction<T>(
+        work: (tx: StockLedgerTransaction) => Promise<T>
+    ): Promise<T>;
 }

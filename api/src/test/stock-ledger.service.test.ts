@@ -32,11 +32,19 @@ class FakeRepository implements StockLedgerRepository {
                     scope.skuId && m.siteId === 
                     scope.siteId).reduce((n, m) => n + m.quantityDelta, 0),
             appendMovement: async (input: AppendStockMovementInput) => {
-                const row: StockMovement = { 
-                    ...input, id: 
-                    `movement-${++this.sequence}`, 
-                    createdAt: new Date('2026-12-03T00:00:00Z') 
-                };
+                const row: StockMovement = {
+                        tenantId: input.tenantId,
+                        skuId: input.skuId,
+                        siteId: input.siteId,
+                        quantityDelta: input.quantityDelta,
+                        reference: input.reference,
+                        reason: input.reason,
+                        actorId: input.actorUserId,
+                        idempotencyKey: input.idempotencyKey,
+                        requestFingerprint: input.requestFingerprint,
+                        id: String(++this.sequence),
+                        createdAt: new Date(),
+                    };
                 this.movements.push(row);
                 return row;
             },

@@ -11,7 +11,7 @@ import type { RecordStockMovementInput, RecordStockMovementResult } from './stoc
  */
 function required(value: string, field: string): string {
     const v = value.trim();
-    if (!v) throw new InvalidMovementError('${field} is required.');
+    if (!v) throw new InvalidMovementError(`${field} is required.`);
     return v;
 }
 
@@ -27,7 +27,8 @@ function requestFingerprint(actor: AuthenticatedActor, input: RecordStockMovemen
                             input.reference.type,
                             input.reference.id,
                             input.reason.trim()
-    ]);
+                        ])
+    ;
 }
 
 /**
@@ -37,6 +38,7 @@ function validateQuantity(delta: number): void {
     if (!Number.isSafeInteger(delta) || delta === 0)
         throw new InvalidMovementError('quantityDelta must be a non-zero safe integer number of pieces.')
 }
+
 
 /**
  * Service for recording stock movements in the ledger.
@@ -140,7 +142,7 @@ export class StockLedgerService {
                 quantityDelta: input.quantityDelta,
                 reference: normalized.reference,
                 reason,
-                actorId: actor.userId,
+                actorUserId: actor.userId,
                 idempotencyKey,
                 requestFingerprint: fingerprint,
             });
