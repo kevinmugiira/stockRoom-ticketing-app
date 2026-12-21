@@ -1,5 +1,5 @@
-import type { ProductContract } from '../../contracts/product.contract';
-import type { SiteContract } from '../../contracts/site.contract';
+import type { ProductContract } from '../../contracts/product.contract.js';
+import type { SiteContract } from '../../contracts/site.contract.js';
 
 /**
  * Safe placeholders until the owning modules provide real implementations.

@@ -1,9 +1,9 @@
-import type { AuthenticatedActor } from '../../contracts/actor.contract';
-import type { ProductContract } from '../../contracts/product.contract';
-import type { SiteContract} from '../../contracts/site.contract';
-import type { StockLedgerRepository } from './stock-ledger.port';
-import { IdempotencyConflictError, InsufficientStockError, InvalidMovementError, SiteAccessDeniedError, StockNotFoundError } from './stock-ledger.errors';
-import type { RecordStockMovementInput, RecordStockMovementResult } from './stock-movement';
+import type { AuthenticatedActor } from '../../contracts/actor.contract.js';
+import type { ProductContract } from '../../contracts/product.contract.js';
+import type { SiteContract} from '../../contracts/site.contract.js';
+import type { StockLedgerRepository, StockLedgerTransaction } from './stock-ledger.port.js';
+import { IdempotencyConflictError, InsufficientStockError, InvalidMovementError, SiteAccessDeniedError, StockNotFoundError, UnsupportedMovementSourceError } from './stock-ledger.errors.js';
+import type { RecordStockMovementInput, RecordStockMovementResult } from './stock-movement.js';
 
 
 /** 
@@ -52,7 +52,17 @@ export class StockLedgerService {
 
     // record a stock movement in the ledger
     async recordMovement(actor: AuthenticatedActor, input: RecordStockMovementInput): Promise<RecordStockMovementResult> {
+        return this.repository.transaction((tx) => this.recordMovementInTransaction(actor, input, tx));
+    }
+
+    /** Append a movement using a caller-owned transaction. The caller must commit or roll back it. */
+    async recordMovementInTransaction(
+        actor: AuthenticatedActor,
+        input: RecordStockMovementInput,
+        tx: StockLedgerTransaction,
+    ): Promise<RecordStockMovementResult> {
         validateQuantity(input.quantityDelta);
+        if (input.reference.type === 'DAILY_SOLD_ENTRY') throw new UnsupportedMovementSourceError();
         const skuId = required(input.skuId, 'skuId');
         const siteId = required(input.siteId, 'siteId');
         const reason = required(input.reason, 'reason');
@@ -60,51 +70,28 @@ export class StockLedgerService {
         const referenceId = required(input.reference.id, 'reference.id');
         if (!actor.userId.trim() || !actor.tenantId.trim())
             throw new InvalidMovementError('Authenticated actor context is incomplete.');
+        if (!actor.siteIds.includes(siteId)) throw new SiteAccessDeniedError();
 
-        // check if the actor has access to the site
-        if (!actor.siteIds.includes(siteId)) 
-            throw new SiteAccessDeniedError();
-
-        // check if the SKU and site exist and belong to the same tenant as the actor concurrently
         const [sku, site] = await Promise.all([
             this.products.findSku(actor.tenantId, skuId),
             this.sites.findSite(actor.tenantId, siteId),
         ]);
-
-        // Ensure the SKU and site exist and belong to the same tenant as the actor
-        if (
-            !sku || 
-            sku.tenantId !== actor.tenantId || 
-            sku.id !== skuId || 
-            !site || 
-            site.tenantId !== actor.tenantId || 
-            site.id !== siteId)
+        if (!sku || sku.tenantId !== actor.tenantId || sku.id !== skuId ||
+            !site || site.tenantId !== actor.tenantId || site.id !== siteId)
             throw new StockNotFoundError();
 
-        // Normalize the input for recording the stock movement
         const normalized: RecordStockMovementInput = {
-            skuId,
-            siteId,
-            quantityDelta: input.quantityDelta,
-            reference: { 
-                type: input.reference.type,
-                id: referenceId
-            },
-            reason,
-            idempotencyKey,
+            skuId, siteId, quantityDelta: input.quantityDelta,
+            reference: { type: input.reference.type, id: referenceId },
+            reason, idempotencyKey,
         };
-
-        // Generate a fingerprint for the request to check for idempotency
         const fingerprint = requestFingerprint(actor, normalized);
-
-        // Define the scope of the stock movement for locking and summing movements
         const scope = { 
             tenantId: actor.tenantId,
             skuId,
             siteId
         };
 
-        return this.repository.transaction(async (tx) => {
             // Always lock idempotency first, then balance, to keep lock ordering consistent.
             await tx.lockIdempotencyKey(actor.tenantId, idempotencyKey);
             const prior = await tx.findByIdempotencyKey(actor.tenantId, idempotencyKey);
@@ -152,7 +139,6 @@ export class StockLedgerService {
                 onHand: await tx.sumMovements(scope),
                 replayed: false
             };
-        });
     }
 
     async getOnHand(actor: AuthenticatedActor, skuId: string, siteId: string): Promise<number> {
@@ -160,10 +146,6 @@ export class StockLedgerService {
         // Validate the input parameters for SKU and site
         const sku = required(skuId, 'skuId');
         const site = required(siteId, 'siteId');
-
-        // Check if the actor has access to the site
-        if (!actor.siteIds.includes(site))
-            throw new SiteAccessDeniedError();
 
         // Check if the SKU and site exist and belong to the same tenant as the actor concurrently
         const [product, location] = await Promise.all([
@@ -190,5 +172,48 @@ export class StockLedgerService {
                 siteId: site
             })
         );
+    }
+
+    /** R2: any active tenant member may view all site balances; write operations still require assignment. */
+    async getStockBySite(actor: AuthenticatedActor, skuId: string): Promise<{
+        productId: string;
+        sites: Array<{ siteId: string; onHand: number }>;
+        inTransit: Array<{ transferId: string; fromSiteId: string; toSiteId: string; quantity: number }>;
+    }> {
+        const sku = required(skuId, 'skuId');
+        const product = await this.products.findSku(actor.tenantId, sku);
+        if (!product || product.id !== sku || product.tenantId !== actor.tenantId) throw new StockNotFoundError();
+        return this.repository.transaction(async (tx) => {
+            const [siteRows, transitRows] = await Promise.all([
+                tx.query<{ siteId: number; onHand: string | number } & Record<string, unknown>>(`
+                    SELECT s."id" AS "siteId", COALESCE(SUM(m."quantityDelta"), 0)::bigint AS "onHand"
+                    FROM "Site" s
+                    LEFT JOIN "Movement" m ON m."tenantId" = s."tenantId" AND m."siteId" = s."id" AND m."skuId" = $2
+                    WHERE s."tenantId" = $1 AND s."isActive" = TRUE
+                    GROUP BY s."id" ORDER BY s."id"
+                `, [Number(actor.tenantId), Number(sku)]),
+                tx.query<{ transferId: number; fromSiteId: number; toSiteId: number; quantity: string | number } & Record<string, unknown>>(`
+                    SELECT st."id" AS "transferId", st."fromSiteId", st."toSiteId",
+                           GREATEST(ABS(dispatch."quantityDelta") - COALESCE(receipt."quantityDelta", 0), 0)::bigint AS "quantity"
+                    FROM "StockTransfer" st
+                    JOIN "StockTransferLine" stl ON stl."tenantId" = st."tenantId" AND stl."transferId" = st."id"
+                    JOIN "Movement" dispatch ON dispatch."tenantId" = stl."tenantId"
+                        AND dispatch."transferLineId" = stl."id" AND dispatch."type" = 'TRANSFER_DISPATCH'
+                    LEFT JOIN "Movement" receipt ON receipt."tenantId" = stl."tenantId"
+                        AND receipt."transferLineId" = stl."id" AND receipt."type" = 'TRANSFER_RECEIPT'
+                    WHERE st."tenantId" = $1 AND stl."skuId" = $2
+                      AND ABS(dispatch."quantityDelta") > COALESCE(receipt."quantityDelta", 0)
+                    ORDER BY st."id", stl."id"
+                `, [Number(actor.tenantId), Number(sku)]),
+            ]);
+            return {
+                productId: sku,
+                sites: siteRows.rows.map((row) => ({ siteId: String(row.siteId), onHand: Number(row.onHand) })),
+                inTransit: transitRows.rows.map((row) => ({
+                    transferId: String(row.transferId), fromSiteId: String(row.fromSiteId),
+                    toSiteId: String(row.toSiteId), quantity: Number(row.quantity),
+                })),
+            };
+        });
     }
 }

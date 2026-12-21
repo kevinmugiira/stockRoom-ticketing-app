@@ -115,6 +115,23 @@ enum ImportQuantityUnit {
   SETS
 }
 
+enum StockAdjustmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  POSTED
+}
+
+enum StockAdjustmentReason {
+  DAMAGED
+  STAINED
+  THEFT_SUSPECTED
+  MISCOUNT
+  FOUND
+  SAMPLE
+  OTHER
+}
+
 model Tenant {
   id        Int      @id @default(autoincrement())
   code      String   @unique
@@ -144,6 +161,7 @@ model Tenant {
   transferLines StockTransferLine[]
   countLines StockCountLine[]
   importRows OpeningStockImportRow[]
+  stockAdjustments StockAdjustment[]
 
   @@unique([id, code])
 }
@@ -187,6 +205,8 @@ model StaffMembership {
   approvedCounts StockCount[] @relation("CountApprover")
   createdReservations StockReservation[] @relation("ReservationCreator")
   createdImports OpeningStockImport[] @relation("ImportCreator")
+  createdAdjustments  StockAdjustment[] @relation("StockAdjustmentCreator")
+  approvedAdjustments StockAdjustment[] @relation("StockAdjustmentApprover")
 
   @@unique([tenantId, userId])
   @@unique([tenantId, id])
@@ -215,6 +235,7 @@ model Site {
   counts       StockCount[]
   reservations StockReservation[]
   importRows OpeningStockImportRow[]
+  stockAdjustments StockAdjustment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -340,6 +361,7 @@ model Sku {
   reservations StockReservation[]
   packComponents PackComponent[]
   importRows OpeningStockImportRow[]
+  stockAdjustments StockAdjustment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -419,6 +441,8 @@ model GoodsReceipt {
   siteId          Int
   receivedById    Int
   challanNumber   String
+  idempotencyKey String?
+  requestFingerprint String?
   status          ReceiptStatus @default(POSTED)
   receivedAt      DateTime @default(now())
   createdAt       DateTime @default(now()) @onCreate(now())
@@ -432,6 +456,7 @@ model GoodsReceipt {
   @@unique([tenantId, id])
   @@unique([tenantId, challanNumber])
   @@index([tenantId, siteId, receivedAt])
+  @@index([tenantId, idempotencyKey], unique: true, where: sql`("idempotencyKey" IS NOT NULL)`, map: "GoodsReceipt_tenant_idempotency_unique")
 }
 
 model GoodsReceiptLine {
@@ -443,6 +468,7 @@ model GoodsReceiptLine {
   quantityPieces        Int
   packDefinitionId      Int?
   setsReceived          Int?
+  season                String?
 
   tenant            Tenant @relation(fields: [tenantId], references: [id])
   receipt           GoodsReceipt @relation(fields: [tenantId, receiptId], references: [tenantId, id])
@@ -637,7 +663,13 @@ model Movement {
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, skuId, siteId, createdAt])
   @@index([tenantId, siteId, createdAt])
+  @@index([tenantId, actorMembershipId, createdAt])
   @@index([tenantId, sourceType, sourceId])
+  @@index([tenantId, sourceId], unique: true, where: sql`(("sourceType" = 'PURCHASE_RECEIPT'::text) AND ("sourceId" IS NOT NULL))`, map: "Movement_purchase_receipt_source_unique")
+  @@index([tenantId, sourceId], unique: true, where: sql`(("sourceType" = 'OPENING_STOCK_IMPORT'::text) AND ("sourceId" IS NOT NULL))`, map: "Movement_opening_import_source_unique")
+  @@index([tenantId, transferLineId, type], unique: true, where: sql`((type = ANY (ARRAY['TRANSFER_DISPATCH'::text, 'TRANSFER_RECEIPT'::text])) AND ("transferLineId" IS NOT NULL))`, map: "Movement_transfer_line_type_unique")
+  @@index([tenantId, countLineId], unique: true, where: sql`((type = 'COUNT_ADJUSTMENT'::text) AND ("countLineId" IS NOT NULL))`, map: "Movement_count_line_unique")
+  @@index([tenantId, reversalOfId], unique: true, where: sql`((type = 'REVERSAL'::text) AND ("reversalOfId" IS NOT NULL))`, map: "Movement_reversal_original_unique")
 }
 
 model OpeningStockImport {
@@ -684,6 +716,44 @@ model OpeningStockImportRow {
   @@unique([tenantId, importId, sourceRowNumber])
   @@index([tenantId, skuId])
 }
+
+model StockAdjustment {
+  id                  Int @id @default(autoincrement())
+  tenantId            Int
+  skuId               Int
+  siteId              Int
+  quantityDelta       Int
+  reason              StockAdjustmentReason
+  note                String?
+  status              StockAdjustmentStatus @default(PENDING)
+  createdByMembershipId Int
+  approvedByMembershipId Int?
+  createdAt           DateTime @default(now()) @onCreate(now())
+  approvedAt          DateTime?
+  postedAt            DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  sku    Sku @relation(fields: [tenantId, skuId], references: [tenantId, id])
+  site   Site @relation(fields: [tenantId, siteId], references: [tenantId, id])
+
+  createdBy StaffMembership @relation(
+    "StockAdjustmentCreator",
+    fields: [tenantId, createdByMembershipId],
+    references: [tenantId, id]
+  )
+
+  approvedBy StaffMembership? @relation(
+    "StockAdjustmentApprover",
+    fields: [tenantId, approvedByMembershipId],
+    references: [tenantId, id]
+  )
+
+  @@unique([tenantId, id])
+  @@index([tenantId, siteId, status])
+  @@index([tenantId, skuId, siteId])
+}
+
+
 
 // Kept from the starter schema.
 model Post {

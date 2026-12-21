@@ -1,13 +1,13 @@
 // @ts-ignore Node.js test runner types may not be configured in this project.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { AuthenticatedActor } from '../contracts/actor.contract';
-import type { ProductContract } from '../contracts/product.contract';
-import type { SiteContract } from '../contracts/site.contract';
-import type { StockMovement, StockScope } from '../modules/stock-movements/stock-movement';
-import type { AppendStockMovementInput, StockLedgerRepository, StockLedgerTransaction } from '../modules/stock-movements/stock-ledger.port';
-import { IdempotencyConflictError, InsufficientStockError, SiteAccessDeniedError, StockNotFoundError } from '../modules/stock-movements/stock-ledger.errors';
-import { StockLedgerService } from '../modules/stock-movements/stocke-ledger.service';
+import type { AuthenticatedActor } from '../contracts/actor.contract.js';
+import type { ProductContract } from '../contracts/product.contract.js';
+import type { SiteContract } from '../contracts/site.contract.js';
+import type { StockMovement, StockScope } from '../modules/stock-movements/stock-movement.js';
+import type { AppendStockMovementInput, StockLedgerRepository, StockLedgerTransaction } from '../modules/stock-movements/stock-ledger.port.js';
+import { IdempotencyConflictError, InsufficientStockError, SiteAccessDeniedError, StockNotFoundError, UnsupportedMovementSourceError } from '../modules/stock-movements/stock-ledger.errors.js';
+import { StockLedgerService } from '../modules/stock-movements/stocke-ledger.service.js';
 
 const actor: AuthenticatedActor = { 
                                     userId: 'user-1', 
@@ -22,6 +22,7 @@ class FakeRepository implements StockLedgerRepository {
 
     async transaction<T>(work: (tx: StockLedgerTransaction) => Promise<T>): Promise<T> {
         const tx: StockLedgerTransaction = {
+            query: async () => ({ rows: [], rowCount: 0 }),
             lockIdempotencyKey: async () => {},
             findByIdempotencyKey: async (tenant, key) => 
                 this.movements.find(m => m.tenantId === tenant && m.idempotencyKey === key) ?? null,
@@ -119,9 +120,10 @@ test('rejects reuse of idempotency key with a different payload', async () => {
     await assert.rejects(service.recordMovement(actor, { ...input, quantityDelta: 13 }), IdempotencyConflictError);
 });
 
-test('rejects a site outside the authenticated actor scope', async () => {
+test('tenant members can read stock at another site while movement writes remain site-scoped', async () => {
     const { service } = setup();
     await assert.rejects(service.recordMovement(actor, { ...input, siteId: 'site-2' }), SiteAccessDeniedError);
+    assert.equal(await service.getOnHand(actor, 'sku-1', 'site-2'), 0);
 });
 
 test('hides foreign-tenant SKU references behind not-found', async () => {
@@ -134,4 +136,45 @@ test('rejects zero and fractional quantities', async () => {
     const { service } = setup();
     await assert.rejects(service.recordMovement(actor, { ...input, quantityDelta: 0 }), /non-zero safe integer/);
     await assert.rejects(service.recordMovement(actor, { ...input, quantityDelta: 1.5 }), /non-zero safe integer/);
+});
+test('manual adjustments are delegated to repository approval validation while daily sales stays unsupported', async () => {
+    const { repository, service } = setup();
+    await service.recordMovement(actor, {
+        ...input,
+        reference: { type: 'MANUAL_ADJUSTMENT', id: '1' },
+    });
+    assert.equal(repository.movements.length, 1);
+    assert.deepEqual(repository.movements[0].reference, { type: 'MANUAL_ADJUSTMENT', id: '1' });
+    await assert.rejects(
+        service.recordMovement(actor, {
+            ...input,
+            reference: { type: 'DAILY_SOLD_ENTRY', id: '1' },
+        }),
+        /sales source integration is not yet implemented/,
+    );
+    assert.equal(repository.movements.length, 1);
+});
+
+test('idempotency fingerprint includes the actor user ID', async () => {
+    const { service } = setup();
+    await service.recordMovement(actor, input);
+    const retryingActor = { ...actor, userId: 'user-2' };
+    await assert.rejects(
+        service.recordMovement(retryingActor, input),
+        IdempotencyConflictError,
+    );
+});
+
+test('idempotent replay reports the current ledger balance', async () => {
+    const { service } = setup();
+    await service.recordMovement(actor, input);
+    await service.recordMovement(actor, {
+        ...input,
+        quantityDelta: 3,
+        reference: { type: 'COUNT_APPROVAL', id: 'count-line-2' },
+        idempotencyKey: 'count-adjustment-2',
+    });
+    const replay = await service.recordMovement(actor, input);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.onHand, 15);
 });

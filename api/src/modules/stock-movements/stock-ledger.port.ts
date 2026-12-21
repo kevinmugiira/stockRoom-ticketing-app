@@ -1,4 +1,4 @@
-import type { StockMovement, StockScope } from './stock-movement';
+import type { StockMovement, StockScope } from './stock-movement.js';
 
 /** 
  * Input for appending a stock movement to the ledger 
@@ -16,6 +16,10 @@ export interface AppendStockMovementInput extends StockScope {
  * Transaction for appending stock movements to the ledger
  */
 export interface StockLedgerTransaction {
+    query<T extends Record<string, unknown> = Record<string, unknown>>(
+        sql: string,
+        values?: readonly unknown[],
+    ): Promise<{ rows: T[]; rowCount: number | null }>;
     lockIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<void>;
     findByIdempotencyKey(tenantId: string, idempotencyKey: string): Promise<StockMovement | null>;
     lockBalance(scope: StockScope): Promise<void>;

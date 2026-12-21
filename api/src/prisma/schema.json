@@ -68,6 +68,10 @@
       "model": "StaffSite",
       "namespace": "public"
     },
+    "StockAdjustment": {
+      "model": "StockAdjustment",
+      "namespace": "public"
+    },
     "StockCount": {
       "model": "StockCount",
       "namespace": "public"
@@ -405,6 +409,60 @@
               }
             ]
           },
+          "StockAdjustmentReason": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "DAMAGED",
+                "value": "DAMAGED"
+              },
+              {
+                "name": "STAINED",
+                "value": "STAINED"
+              },
+              {
+                "name": "THEFT_SUSPECTED",
+                "value": "THEFT_SUSPECTED"
+              },
+              {
+                "name": "MISCOUNT",
+                "value": "MISCOUNT"
+              },
+              {
+                "name": "FOUND",
+                "value": "FOUND"
+              },
+              {
+                "name": "SAMPLE",
+                "value": "SAMPLE"
+              },
+              {
+                "name": "OTHER",
+                "value": "OTHER"
+              }
+            ]
+          },
+          "StockAdjustmentStatus": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "PENDING",
+                "value": "PENDING"
+              },
+              {
+                "name": "APPROVED",
+                "value": "APPROVED"
+              },
+              {
+                "name": "REJECTED",
+                "value": "REJECTED"
+              },
+              {
+                "name": "POSTED",
+                "value": "POSTED"
+              }
+            ]
+          },
           "TransferStatus": {
             "codecId": "pg/text@1",
             "members": [
@@ -573,6 +631,13 @@
                   "kind": "scalar"
                 }
               },
+              "idempotencyKey": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "purchaseOrderId": {
                 "nullable": false,
                 "type": {
@@ -594,6 +659,13 @@
                 "nullable": false,
                 "type": {
                   "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "requestFingerprint": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
@@ -725,6 +797,9 @@
                 "id": {
                   "column": "id"
                 },
+                "idempotencyKey": {
+                  "column": "idempotencyKey"
+                },
                 "purchaseOrderId": {
                   "column": "purchaseOrderId"
                 },
@@ -733,6 +808,9 @@
                 },
                 "receivedById": {
                   "column": "receivedById"
+                },
+                "requestFingerprint": {
+                  "column": "requestFingerprint"
                 },
                 "siteId": {
                   "column": "siteId"
@@ -782,6 +860,13 @@
                 "nullable": false,
                 "type": {
                   "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "season": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
@@ -913,6 +998,9 @@
                 },
                 "receiptId": {
                   "column": "receiptId"
+                },
+                "season": {
+                  "column": "season"
                 },
                 "setsReceived": {
                   "column": "setsReceived"
@@ -2712,6 +2800,23 @@
                   "namespace": "public"
                 }
               },
+              "stockAdjustments": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "tenantId",
+                    "id"
+                  ],
+                  "targetFields": [
+                    "tenantId",
+                    "siteId"
+                  ]
+                },
+                "to": {
+                  "model": "StockAdjustment",
+                  "namespace": "public"
+                }
+              },
               "tenant": {
                 "cardinality": "N:1",
                 "nullable": false,
@@ -3096,6 +3201,23 @@
                   "namespace": "public"
                 }
               },
+              "stockAdjustments": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "tenantId",
+                    "id"
+                  ],
+                  "targetFields": [
+                    "tenantId",
+                    "skuId"
+                  ]
+                },
+                "to": {
+                  "model": "StockAdjustment",
+                  "namespace": "public"
+                }
+              },
               "style": {
                 "cardinality": "N:1",
                 "nullable": false,
@@ -3247,6 +3369,23 @@
               }
             },
             "relations": {
+              "approvedAdjustments": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "tenantId",
+                    "id"
+                  ],
+                  "targetFields": [
+                    "tenantId",
+                    "approvedByMembershipId"
+                  ]
+                },
+                "to": {
+                  "model": "StockAdjustment",
+                  "namespace": "public"
+                }
+              },
               "approvedCounts": {
                 "cardinality": "1:N",
                 "on": {
@@ -3261,6 +3400,23 @@
                 },
                 "to": {
                   "model": "StockCount",
+                  "namespace": "public"
+                }
+              },
+              "createdAdjustments": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "tenantId",
+                    "id"
+                  ],
+                  "targetFields": [
+                    "tenantId",
+                    "createdByMembershipId"
+                  ]
+                },
+                "to": {
+                  "model": "StockAdjustment",
                   "namespace": "public"
                 }
               },
@@ -3581,6 +3737,257 @@
               },
               "namespaceId": "public",
               "table": "StaffSite"
+            }
+          },
+          "StockAdjustment": {
+            "fields": {
+              "approvedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "approvedByMembershipId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "createdByMembershipId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "note": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "postedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "quantityDelta": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "reason": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "StockAdjustmentReason",
+                  "namespaceId": "public",
+                  "plane": "domain"
+                }
+              },
+              "siteId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "skuId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "status": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "StockAdjustmentStatus",
+                  "namespaceId": "public",
+                  "plane": "domain"
+                }
+              },
+              "tenantId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "approvedBy": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "tenantId",
+                    "approvedByMembershipId"
+                  ],
+                  "targetFields": [
+                    "tenantId",
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "StaffMembership",
+                  "namespace": "public"
+                }
+              },
+              "createdBy": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "tenantId",
+                    "createdByMembershipId"
+                  ],
+                  "targetFields": [
+                    "tenantId",
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "StaffMembership",
+                  "namespace": "public"
+                }
+              },
+              "site": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "tenantId",
+                    "siteId"
+                  ],
+                  "targetFields": [
+                    "tenantId",
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Site",
+                  "namespace": "public"
+                }
+              },
+              "sku": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "tenantId",
+                    "skuId"
+                  ],
+                  "targetFields": [
+                    "tenantId",
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Sku",
+                  "namespace": "public"
+                }
+              },
+              "tenant": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "tenantId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Tenant",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "approvedAt": {
+                  "column": "approvedAt"
+                },
+                "approvedByMembershipId": {
+                  "column": "approvedByMembershipId"
+                },
+                "createdAt": {
+                  "column": "createdAt"
+                },
+                "createdByMembershipId": {
+                  "column": "createdByMembershipId"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "note": {
+                  "column": "note"
+                },
+                "postedAt": {
+                  "column": "postedAt"
+                },
+                "quantityDelta": {
+                  "column": "quantityDelta"
+                },
+                "reason": {
+                  "column": "reason"
+                },
+                "siteId": {
+                  "column": "siteId"
+                },
+                "skuId": {
+                  "column": "skuId"
+                },
+                "status": {
+                  "column": "status"
+                },
+                "tenantId": {
+                  "column": "tenantId"
+                }
+              },
+              "namespaceId": "public",
+              "table": "StockAdjustment"
             }
           },
           "StockCount": {
@@ -5470,6 +5877,21 @@
                   "namespace": "public"
                 }
               },
+              "stockAdjustments": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "tenantId"
+                  ]
+                },
+                "to": {
+                  "model": "StockAdjustment",
+                  "namespace": "public"
+                }
+              },
               "styles": {
                 "cardinality": "1:N",
                 "on": {
@@ -5827,6 +6249,11 @@
                   },
                   "nullable": false
                 },
+                "idempotencyKey": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
                 "purchaseOrderId": {
                   "codecId": "pg/int4@1",
                   "dataType": "pg/int4",
@@ -5848,6 +6275,11 @@
                   "codecId": "pg/int4@1",
                   "dataType": "pg/int4",
                   "nullable": false
+                },
+                "requestFingerprint": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
                 },
                 "siteId": {
                   "codecId": "pg/int4@1",
@@ -6004,6 +6436,15 @@
                   "name": "GoodsReceipt_tenantId_siteId_receivedAt_idx_d612491c",
                   "prefix": "GoodsReceipt_tenantId_siteId_receivedAt_idx",
                   "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "idempotencyKey"
+                  ],
+                  "name": "GoodsReceipt_tenant_idempotency_unique",
+                  "unique": true,
+                  "where": "(\"idempotencyKey\" IS NOT NULL)"
                 }
               ],
               "primaryKey": {
@@ -6056,6 +6497,11 @@
                   "codecId": "pg/int4@1",
                   "dataType": "pg/int4",
                   "nullable": false
+                },
+                "season": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
                 },
                 "setsReceived": {
                   "codecId": "pg/int4@1",
@@ -6535,6 +6981,52 @@
                 {
                   "columns": [
                     "tenantId",
+                    "countLineId"
+                  ],
+                  "name": "Movement_count_line_unique",
+                  "unique": true,
+                  "where": "((type = 'COUNT_ADJUSTMENT'::text) AND (\"countLineId\" IS NOT NULL))"
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "sourceId"
+                  ],
+                  "name": "Movement_opening_import_source_unique",
+                  "unique": true,
+                  "where": "((\"sourceType\" = 'OPENING_STOCK_IMPORT'::text) AND (\"sourceId\" IS NOT NULL))"
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "sourceId"
+                  ],
+                  "name": "Movement_purchase_receipt_source_unique",
+                  "unique": true,
+                  "where": "((\"sourceType\" = 'PURCHASE_RECEIPT'::text) AND (\"sourceId\" IS NOT NULL))"
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "reversalOfId"
+                  ],
+                  "name": "Movement_reversal_original_unique",
+                  "unique": true,
+                  "where": "((type = 'REVERSAL'::text) AND (\"reversalOfId\" IS NOT NULL))"
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "actorMembershipId",
+                    "createdAt"
+                  ],
+                  "name": "Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d",
+                  "prefix": "Movement_tenantId_actorMembershipId_createdAt_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId",
                     "actorMembershipId"
                   ],
                   "name": "Movement_tenantId_actorMembershipId_idx_aeef7799",
@@ -6634,6 +7126,16 @@
                   "name": "Movement_tenantId_transferLineId_idx_11f182fa",
                   "prefix": "Movement_tenantId_transferLineId_idx",
                   "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "transferLineId",
+                    "type"
+                  ],
+                  "name": "Movement_transfer_line_type_unique",
+                  "unique": true,
+                  "where": "((type = ANY (ARRAY['TRANSFER_DISPATCH'::text, 'TRANSFER_RECEIPT'::text])) AND (\"transferLineId\" IS NOT NULL))"
                 }
               ],
               "primaryKey": {
@@ -8605,6 +9107,304 @@
                 }
               ]
             },
+            "StockAdjustment": {
+              "checks": [
+                {
+                  "expression": "\"reason\" IN ('DAMAGED', 'STAINED', 'THEFT_SUSPECTED', 'MISCOUNT', 'FOUND', 'SAMPLE', 'OTHER')",
+                  "name": "StockAdjustment_reason_check_db20338f",
+                  "prefix": "StockAdjustment_reason_check"
+                },
+                {
+                  "expression": "\"status\" IN ('PENDING', 'APPROVED', 'REJECTED', 'POSTED')",
+                  "name": "StockAdjustment_status_check_2ee21dc8",
+                  "prefix": "StockAdjustment_status_check"
+                }
+              ],
+              "columns": {
+                "approvedAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "approvedByMembershipId": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": true
+                },
+                "createdAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "createdByMembershipId": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                },
+                "id": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "default": {
+                    "expression": "autoincrement()",
+                    "kind": "function"
+                  },
+                  "nullable": false
+                },
+                "note": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
+                "postedAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "quantityDelta": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                },
+                "reason": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "StockAdjustmentReason",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "siteId": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                },
+                "skuId": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                },
+                "status": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "default": {
+                    "kind": "literal",
+                    "value": "PENDING"
+                  },
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "StockAdjustmentStatus",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "tenantId": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "StockAdjustment_tenantId_idx_c93ed4f1"
+                  },
+                  "source": {
+                    "columns": [
+                      "tenantId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StockAdjustment"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Tenant"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "StockAdjustment_tenantId_skuId_idx_a3ff408f"
+                  },
+                  "source": {
+                    "columns": [
+                      "tenantId",
+                      "skuId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StockAdjustment"
+                  },
+                  "target": {
+                    "columns": [
+                      "tenantId",
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Sku"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "StockAdjustment_tenantId_siteId_idx_92612eaf"
+                  },
+                  "source": {
+                    "columns": [
+                      "tenantId",
+                      "siteId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StockAdjustment"
+                  },
+                  "target": {
+                    "columns": [
+                      "tenantId",
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Site"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85"
+                  },
+                  "source": {
+                    "columns": [
+                      "tenantId",
+                      "createdByMembershipId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StockAdjustment"
+                  },
+                  "target": {
+                    "columns": [
+                      "tenantId",
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StaffMembership"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15"
+                  },
+                  "source": {
+                    "columns": [
+                      "tenantId",
+                      "approvedByMembershipId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StockAdjustment"
+                  },
+                  "target": {
+                    "columns": [
+                      "tenantId",
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "StaffMembership"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "tenantId",
+                    "approvedByMembershipId"
+                  ],
+                  "name": "StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15",
+                  "prefix": "StockAdjustment_tenantId_approvedByMembershipId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "createdByMembershipId"
+                  ],
+                  "name": "StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85",
+                  "prefix": "StockAdjustment_tenantId_createdByMembershipId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId"
+                  ],
+                  "name": "StockAdjustment_tenantId_idx_c93ed4f1",
+                  "prefix": "StockAdjustment_tenantId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "siteId"
+                  ],
+                  "name": "StockAdjustment_tenantId_siteId_idx_92612eaf",
+                  "prefix": "StockAdjustment_tenantId_siteId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "siteId",
+                    "status"
+                  ],
+                  "name": "StockAdjustment_tenantId_siteId_status_idx_35fb9b90",
+                  "prefix": "StockAdjustment_tenantId_siteId_status_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "skuId"
+                  ],
+                  "name": "StockAdjustment_tenantId_skuId_idx_a3ff408f",
+                  "prefix": "StockAdjustment_tenantId_skuId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "tenantId",
+                    "skuId",
+                    "siteId"
+                  ],
+                  "name": "StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3",
+                  "prefix": "StockAdjustment_tenantId_skuId_siteId_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": [
+                {
+                  "columns": [
+                    "tenantId",
+                    "id"
+                  ]
+                }
+              ]
+            },
             "StockCount": {
               "checks": [
                 {
@@ -10499,6 +11299,27 @@
                 "VIEWER"
               ]
             },
+            "StockAdjustmentReason": {
+              "kind": "valueSet",
+              "values": [
+                "DAMAGED",
+                "STAINED",
+                "THEFT_SUSPECTED",
+                "MISCOUNT",
+                "FOUND",
+                "SAMPLE",
+                "OTHER"
+              ]
+            },
+            "StockAdjustmentStatus": {
+              "kind": "valueSet",
+              "values": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "POSTED"
+              ]
+            },
             "TransferStatus": {
               "kind": "valueSet",
               "values": [
@@ -10515,10 +11336,10 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "d32d3fe14e05895cb742a5c2a983fdf60c78d513a78b32b9e12c409341d17778"
+    "storageHash": "80369fc381023802662615407f93d4e3baf0f038d9bc21c2d794b49b828e0552"
   },
   "execution": {
-    "executionHash": "f53ef0131e7c182dede7850041a57f75c4bcbc2f4f31364c6b47b0c349632d45",
+    "executionHash": "635e93a11b2f6c376aae71912f86a9ad6bb464e19e8098215c039023505343f5",
     "mutations": {
       "defaults": [
         {
@@ -10770,6 +11591,20 @@
           "ref": {
             "entry": "StaffMembership",
             "field": "updatedAt",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "timestampNow",
+            "kind": "generator",
+            "params": {
+              "precision": 3
+            }
+          },
+          "ref": {
+            "entry": "StockAdjustment",
+            "field": "createdAt",
             "namespace": "public"
           }
         },

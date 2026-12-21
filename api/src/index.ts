@@ -1,22 +1,23 @@
-import express from 'express';
+import 'dotenv/config';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
-import cors from 'cors';
-import dotenv from 'dotenv';
 import Redis from 'ioredis';
 
-import { pool } from './prisma/db';
+import { pool } from './prisma/db.js';
 
 import {
     PostgresStockLedgerRepository,
-} from './adapters/postgres/postgres-stock-ledger.repository';
+} from './adapters/postgres/postgres-stock-ledger.repository.js';
 
 import {
     PostgresProductAdapter,
     PostgresSiteAdapter,
-} from './adapters/postgres/postgres-stock-reference.adapters';
+} from './adapters/postgres/postgres-stock-reference.adapters.js';
 
-import { StockLedgerService } from './modules/stock-movements/stocke-ledger.service';
+import { StockLedgerService } from './modules/stock-movements/stocke-ledger.service.js';
+import { PurchaseReceivingService } from './modules/purchase-receiving/purchase-receiving.service.js';
+import { createApiApp } from './app.js';
+import { AuthenticationService } from './modules/auth/authentication.service.js';
 
 const stockLedgerRepository = new PostgresStockLedgerRepository(pool);
 
@@ -31,21 +32,25 @@ const stockLedgerService = new StockLedgerService(
     siteAdapter
 );
 
-dotenv.config();
-
-const app = express();
+const purchaseReceivingService = new PurchaseReceivingService(stockLedgerRepository, stockLedgerService);
+const authenticationService = new AuthenticationService(pool, process.env.AUTH_TOKEN_SECRET ?? '');
+const app = createApiApp({
+  ledger: stockLedgerService,
+  receiving: purchaseReceivingService,
+  authentication: authenticationService,
+  corsOrigins: (process.env.CORS_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean),
+  resolveActor: (request) => authenticationService.authenticateAuthorizationHeader(request.get('authorization')),
+});
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
-  cors: { origin: 'http://localhost:5173' },
+  cors: { origin: (process.env.CORS_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean) },
 });
-
-app.use(cors());
-app.use(express.json());
 
 const redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 
-app.get('/api/health', async (_req, res) => {
+app.get(['/api/health', '/api/v1/health'], async (_req, res) => {
   try {
+    await pool.query('SELECT 1');
     await redis.set('last_health_check', new Date().toISOString());
     const cached = await redis.get('last_health_check');
 
@@ -55,7 +60,8 @@ app.get('/api/health', async (_req, res) => {
       redisCheck: cached,
     });
   } catch (err) {
-    res.status(500).json({ status: 'error', error: (err as Error).message });
+    // Health responses must not leak connection strings or infrastructure errors.
+    res.status(503).json({ status: 'unavailable' });
   }
 });
 

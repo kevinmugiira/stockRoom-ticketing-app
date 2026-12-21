@@ -4,12 +4,12 @@ import type { Pool } from 'pg';
 import type {
     ProductContract,
     productSkuReference,
-} from '../../contracts/product.contract';
+} from '../../contracts/product.contract.js';
 
 import type {
     SiteContract,
     SiteReference,
-} from '../../contracts/site.contract';
+} from '../../contracts/site.contract.js';
 
 function toDatabaseId(value: string, field: string): number {
     const id = Number(value);

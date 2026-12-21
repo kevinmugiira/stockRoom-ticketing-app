@@ -51,3 +51,8 @@ export class IdempotencyConflictError extends StockLedgerError {
         super('This idempotency key was already used for a different movement.', 'IDEMPOTENCY_KEY_REUSED');
     }
 }
+export class UnsupportedMovementSourceError extends StockLedgerError {
+    constructor() {
+        super('Daily sold entries are unsupported because the sales source integration is not yet implemented.', 'UNSUPPORTED_MOVEMENT_SOURCE');
+    }
+}

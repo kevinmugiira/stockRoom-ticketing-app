@@ -1,0 +1,169 @@
+[
+  {
+    "id": "index.Movement.Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d",
+    "label": "Create index \"Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d\" on \"Movement\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d",
+        "table": "Movement"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d\"",
+        "sql": "CREATE INDEX \"Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d\" ON \"public\".\"Movement\" (\"tenantId\", \"actorMembershipId\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d\" exists on \"Movement\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"Movement_tenantId_actorMembershipId_createdAt_idx_14b8b45d\"",
+          "i",
+          "I",
+          "\"public\".\"Movement\"",
+          "btree",
+          "[\"tenantId\",\"actorMembershipId\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "function.public.stockroom_reject_movement_mutation",
+    "label": "Create append-only Movement guard function",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "dependency",
+        "name": "Movement append-only guard"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure the Movement guard function is absent",
+        "sql": "SELECT to_regprocedure('public.stockroom_reject_movement_mutation()') IS NULL AS result",
+        "expectation": {
+          "expects": "absent",
+          "object": "function public.stockroom_reject_movement_mutation()"
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create the Movement guard function",
+        "sql": "CREATE FUNCTION public.stockroom_reject_movement_mutation() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n  RAISE EXCEPTION 'Stock movement ledger is append-only; record a reversal instead.' USING ERRCODE = '55000';\nEND;\n$$"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify the Movement guard function exists",
+        "sql": "SELECT to_regprocedure('public.stockroom_reject_movement_mutation()') IS NOT NULL AS result",
+        "expectation": {
+          "expects": "present",
+          "object": "function public.stockroom_reject_movement_mutation()"
+        }
+      }
+    ]
+  },
+  {
+    "id": "trigger.public.Movement.append_only_rows",
+    "label": "Prevent Movement updates and deletes",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "dependency",
+        "name": "Movement append-only row trigger",
+        "table": "Movement"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure the Movement row trigger is absent",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.\"Movement\"'::regclass AND tgname = 'Movement_append_only_rows' AND NOT tgisinternal) AS result",
+        "expectation": {
+          "expects": "absent",
+          "object": "trigger Movement_append_only_rows"
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create the Movement update/delete guard",
+        "sql": "CREATE TRIGGER \"Movement_append_only_rows\" BEFORE UPDATE OR DELETE ON public.\"Movement\" FOR EACH ROW EXECUTE FUNCTION public.stockroom_reject_movement_mutation()"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify the Movement row trigger exists",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.\"Movement\"'::regclass AND tgname = 'Movement_append_only_rows' AND NOT tgisinternal) AS result",
+        "expectation": {
+          "expects": "present",
+          "object": "trigger Movement_append_only_rows"
+        }
+      }
+    ]
+  },
+  {
+    "id": "trigger.public.Movement.append_only_truncate",
+    "label": "Prevent Movement truncation",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "dependency",
+        "name": "Movement append-only truncate trigger",
+        "table": "Movement"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure the Movement truncate trigger is absent",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.\"Movement\"'::regclass AND tgname = 'Movement_append_only_truncate' AND NOT tgisinternal) AS result",
+        "expectation": {
+          "expects": "absent",
+          "object": "trigger Movement_append_only_truncate"
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create the Movement truncate guard",
+        "sql": "CREATE TRIGGER \"Movement_append_only_truncate\" BEFORE TRUNCATE ON public.\"Movement\" FOR EACH STATEMENT EXECUTE FUNCTION public.stockroom_reject_movement_mutation()"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify the Movement truncate trigger exists",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.\"Movement\"'::regclass AND tgname = 'Movement_append_only_truncate' AND NOT tgisinternal) AS result",
+        "expectation": {
+          "expects": "present",
+          "object": "trigger Movement_append_only_truncate"
+        }
+      }
+    ]
+  }
+]

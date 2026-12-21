@@ -9,7 +9,7 @@ import contractJson from './schema.json' with { type: 'json' };
  * Avoid creating two independent connection pools.
  */
 
-if (process.env['DATABASE_URL']) {
+if (!process.env['DATABASE_URL']) {
   throw new Error('DATABASE_URL is not configured.');
 }
 
