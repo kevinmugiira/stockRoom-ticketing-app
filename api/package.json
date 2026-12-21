@@ -11,7 +11,9 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "test": "tsx --test src/test/**/*.test.ts",
-    "contract:emit": "prisma contract emit"
+    "test:integration": "tsx --test src/test/stock-ledger.integration.test.ts",
+    "contract:emit": "prisma contract emit",
+    "auth:bootstrap-user": "tsx src/cli/bootstrap-user.ts"
   },
   "keywords": [],
   "author": "",
