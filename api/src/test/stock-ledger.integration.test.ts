@@ -12,13 +12,28 @@ import { StockLedgerService } from '../modules/stock-movements/stocke-ledger.ser
 import { PurchaseReceivingService } from '../modules/purchase-receiving/purchase-receiving.service.js';
 import { createApiApp } from '../app.js';
 import { AuthenticationService, hashPassword } from '../modules/auth/authentication.service.js';
+import type {
+    StockChange,
+    StockChangePublisher,
+} from '../contracts/stock-change-publisher.contract.js';
 
 const databaseUrl = process.env.STOCK_LEDGER_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const enabled = process.env.STOCK_LEDGER_TEST_ALLOW_ISOLATED_SCHEMA === '1' && Boolean(databaseUrl);
 
+class RecordingStockChangePublisher implements StockChangePublisher {
+    readonly changes: StockChange[] = [];
+
+    publish(change: StockChange): void {
+        this.changes.push(change);
+    }
+}
+
+
 // This suite creates one random, test-owned schema, clones only ledger/source
 // tables from public, and drops only that schema when it finishes.
-test('Stock ledger PostgreSQL integration', { skip: enabled ? false : 'Set STOCK_LEDGER_TEST_ALLOW_ISOLATED_SCHEMA=1 and configure DATABASE_URL to opt into the Docker PostgreSQL integration suite.' }, async (t) => {
+test('Stock ledger PostgreSQL integration', {
+    skip: enabled ? false : 'Set STOCK_LEDGER_TEST_ALLOW_ISOLATED_SCHEMA=1 and configure DATABASE_URL to opt into the Docker PostgreSQL integration suite.'
+}, async (t) => {
     const schema = `stock_ledger_it_${process.pid}_${Date.now()}`;
     const admin = new Pool({ connectionString: databaseUrl, max: 1 });
     let scoped: Pool | undefined;
@@ -177,8 +192,9 @@ test('Stock ledger PostgreSQL integration', { skip: enabled ? false : 'Set STOCK
         const repository = new PostgresStockLedgerRepository(scoped);
         const products: ProductContract = { findSku: async (tenantId, id) => ({ id, tenantId }) };
         const sites: SiteContract = { findSite: async (tenantId, id) => ({ id, tenantId }) };
-        const service = new StockLedgerService(repository, products, sites);
-        const receiving = new PurchaseReceivingService(repository, service);
+        const publisher = new RecordingStockChangePublisher();
+        const service = new StockLedgerService(repository, products, sites, publisher);
+        const receiving = new PurchaseReceivingService(repository, service, publisher);
         const actor: AuthenticatedActor = {
             userId: '88', tenantId: '1', role: 'GODOWN_IN_CHARGE', siteIds: ['3', '9', '10', '11', '12'],
         };
@@ -281,30 +297,84 @@ test('Stock ledger PostgreSQL integration', { skip: enabled ? false : 'Set STOCK
 
                 const stock = await fetch(`${base}/api/v1/stock?productId=2`, { headers });
                 assert.equal(stock.status, 200);
-                const stockResult = await stock.json() as { sites: Array<{ siteId: string; onHand: number }>; inTransit: Array<{ fromSiteId: string; toSiteId: string; quantity: number }> };
+                const stockResult = await stock.json() as {
+                    sites: Array<{ siteId: string; onHand: number }>;
+                    inTransit: Array<{ fromSiteId: string; toSiteId: string; quantity: number }>
+                };
                 assert.equal(stockResult.sites.find((site) => site.siteId === '11')?.onHand, 12);
-                assert.deepEqual(stockResult.inTransit.find((line) => line.fromSiteId === '11'), { transferId: '52', fromSiteId: '11', toSiteId: '10', quantity: 3 });
+                assert.deepEqual(stockResult.inTransit.find((line) => line.fromSiteId === '11'), {
+                    transferId: '52',
+                    fromSiteId: '11',
+                    toSiteId: '10',
+                    quantity: 3
+                });
 
                 const receiptBody = {
-                    purchaseOrderId: '190', challanNumber: 'authenticated-v1-challan', idempotencyKey: 'authenticated-v1-receipt',
-                    lines: [{ purchaseOrderLineId: '191', skuId: '2', quantityPieces: 1 }],
+                    purchaseOrderId: '190',
+                    challanNumber: 'authenticated-v1-challan',
+                    idempotencyKey: 'authenticated-v1-receipt',
+                    lines: [{
+                        purchaseOrderLineId: '191',
+                        skuId: '2',
+                        quantityPieces: 1
+                    }],
                 };
+                const notificationsBeforeReceipt = publisher.changes.length;
                 const posted = await fetch(`${base}/api/v1/receipts`, {
                     method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(receiptBody),
                 });
                 assert.equal(posted.status, 201);
-                const original = await posted.json() as { receipt: { id: string }; lines: Array<{ quantityOutstanding: number }> };
+                const original = await posted.json() as {
+                    receipt: { id: string };
+                    lines: Array<{ quantityOutstanding: number }>
+                };
                 assert.equal(original.lines[0]?.quantityOutstanding, 4);
+
+                assert.equal(
+                    publisher.changes.length,
+                    notificationsBeforeReceipt + 1,
+                );
+                assert.deepEqual(publisher.changes.at(-1), {
+                    tenantId: '1',
+                    siteId: '3',
+                    skuId: '2',
+                });
+
                 const retry = await fetch(`${base}/api/v1/receipts`, {
                     method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(receiptBody),
                 });
                 assert.equal(retry.status, 201);
                 assert.equal((await retry.json() as typeof original).receipt.id, original.receipt.id);
+
+                assert.equal(
+                    publisher.changes.length,
+                    notificationsBeforeReceipt + 1,
+                    'An idempotent receipt retry must not publish another notification.',
+                );
+
                 const conflictingRetry = await fetch(`${base}/api/v1/receipts`, {
-                    method: 'POST', headers: { ...headers, 'content-type': 'application/json' },
-                    body: JSON.stringify({ ...receiptBody, challanNumber: 'changed', lines: [{ purchaseOrderLineId: '191', skuId: '2', quantityPieces: 2 }] }),
+                    method: 'POST', headers: {
+                        ...headers,
+                        'content-type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                         ...receiptBody,
+                         challanNumber: 'changed',
+                         lines: [{
+                            purchaseOrderLineId: '191',
+                            skuId: '2',
+                            quantityPieces: 2
+                        }]
+                    }),
                 });
                 assert.equal(conflictingRetry.status, 409);
+
+                assert.equal(
+                    publisher.changes.length,
+                    notificationsBeforeReceipt + 1,
+                    'A conflicting receipt retry must not publish a notification.',
+                );
+
                 const order = await fetch(`${base}/api/purchase-orders/190`, { headers });
                 const orderResult = await order.json() as { status: string; lines: Array<{ quantityReceived: number; quantityOutstanding: number }> };
                 assert.equal(orderResult.status, 'PARTIALLY_RECEIVED');
@@ -498,12 +568,21 @@ test('Stock ledger PostgreSQL integration', { skip: enabled ? false : 'Set STOCK
                 assert.equal(await service.getOnHand(actor, '2', '3'), initialOnHand + 3);
                 const before = await scoped!.query(`SELECT (SELECT COUNT(*)::int FROM "GoodsReceipt" WHERE "tenantId" = 1 AND "purchaseOrderId" = 140) AS receipts, (SELECT COUNT(*)::int FROM "GoodsReceiptLine" WHERE "tenantId" = 1 AND "purchaseOrderLineId" = 141) AS lines, (SELECT COUNT(*)::int FROM "Movement" WHERE "tenantId" = 1 AND "sourceType" = 'PURCHASE_RECEIPT' AND "sourceId" IN (SELECT id FROM "GoodsReceiptLine" WHERE "purchaseOrderLineId" = 141)) AS movements`);
 
+                const notificationsBeforeOver = publisher.changes.length;
+
                 const over = await fetch(`${endpoint}/receipts`, {
                     method: 'POST', headers: { 'content-type': 'application/json' },
                     body: JSON.stringify(body('integration-over-3', 3, 'receiving-over')),
                 });
                 assert.equal(over.status, 409);
                 assert.equal((await over.json() as { code: string }).code, 'OVER_RECEIPT');
+
+                assert.equal(
+                    publisher.changes.length,
+                    notificationsBeforeOver,
+                    'An over-receipt must not publish a stock change notification.',
+                );
+
                 const afterOver = await scoped!.query(`SELECT (SELECT COUNT(*)::int FROM "GoodsReceipt" WHERE "tenantId" = 1 AND "purchaseOrderId" = 140) AS receipts, (SELECT COUNT(*)::int FROM "GoodsReceiptLine" WHERE "tenantId" = 1 AND "purchaseOrderLineId" = 141) AS lines, (SELECT COUNT(*)::int FROM "Movement" WHERE "tenantId" = 1 AND "sourceType" = 'PURCHASE_RECEIPT' AND "sourceId" IN (SELECT id FROM "GoodsReceiptLine" WHERE "purchaseOrderLineId" = 141)) AS movements`);
                 assert.deepEqual(afterOver.rows[0], before.rows[0]);
                 assert.equal(await service.getOnHand(actor, '2', '3'), initialOnHand + 3);
@@ -565,6 +644,9 @@ test('Stock ledger PostgreSQL integration', { skip: enabled ? false : 'Set STOCK
             });
             const receiptsBefore = await scoped!.query(`SELECT COUNT(*)::int AS count FROM "GoodsReceipt" WHERE "purchaseOrderId" = 160`);
             const linesBefore = await scoped!.query(`SELECT COUNT(*)::int AS count FROM "GoodsReceiptLine" WHERE "purchaseOrderLineId" = 161`);
+
+            const notificationsBeforeRollback = publisher.changes.length;
+
             await assert.rejects(receiving.receive(actor, '160', {
                 challanNumber: 'integration-rollback', idempotencyKey: 'receiving-rollback',
                 lines: [{ purchaseOrderLineId: '161', skuId: '2', quantityPieces: 2 }],
@@ -575,6 +657,12 @@ test('Stock ledger PostgreSQL integration', { skip: enabled ? false : 'Set STOCK
             assert.equal(linesAfter.rows[0]?.count, linesBefore.rows[0]?.count);
             const movements = await scoped!.query(`SELECT COUNT(*)::int AS count FROM "Movement" WHERE "sourceType" = 'PURCHASE_RECEIPT' AND "sourceId" IN (SELECT "id" FROM "GoodsReceiptLine" WHERE "purchaseOrderLineId" = 161)`);
             assert.equal(movements.rows[0]?.count, 0);
+
+            assert.equal(
+                publisher.changes.length,
+                notificationsBeforeRollback,
+                'A rolled-back receipt must not publish a stock change notification.',
+            );
         });
 
         await t.test('rolls back a movement when the surrounding transaction fails', async () => {

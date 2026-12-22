@@ -8,6 +8,7 @@ import type { StockMovement, StockScope } from '../modules/stock-movements/stock
 import type { AppendStockMovementInput, StockLedgerRepository, StockLedgerTransaction } from '../modules/stock-movements/stock-ledger.port.js';
 import { IdempotencyConflictError, InsufficientStockError, SiteAccessDeniedError, StockNotFoundError, UnsupportedMovementSourceError } from '../modules/stock-movements/stock-ledger.errors.js';
 import { StockLedgerService } from '../modules/stock-movements/stocke-ledger.service.js';
+import type { StockChange, StockChangePublisher } from '../contracts/stock-change-publisher.contract.js';
 
 const actor: AuthenticatedActor = { 
                                     userId: 'user-1', 
@@ -16,9 +17,12 @@ const actor: AuthenticatedActor = {
                                     siteIds: ['site-1'] 
 };
 
+
+
 class FakeRepository implements StockLedgerRepository {
     readonly movements: StockMovement[] = [];
     private sequence = 0;
+    transactionCommitted = false;
 
     async transaction<T>(work: (tx: StockLedgerTransaction) => Promise<T>): Promise<T> {
         const tx: StockLedgerTransaction = {
@@ -50,9 +54,25 @@ class FakeRepository implements StockLedgerRepository {
                 return row;
             },
         };
-        return work(tx);
+        const result = await work(tx);
+        this.transactionCommitted = true;
+        return result;
     }
 }
+
+
+class FakeStockChangePublisher implements StockChangePublisher {
+    readonly changes: StockChange[] = [];
+    readonly commitStates: boolean[] = [];
+
+    constructor(private readonly isCommitted: () => boolean) {}
+
+    publish(change: StockChange): void {
+        this.changes.push(change);
+        this.commitStates.push(this.isCommitted());
+    }
+}
+
 
 const products: ProductContract = {
     findSku: async (tenantId, id) => ({ id, tenantId })
@@ -64,13 +84,19 @@ const sites: SiteContract = {
 
 function setup() {
     const repository = new FakeRepository();
-    return { 
+    const publisher = new FakeStockChangePublisher(
+        () => repository.transactionCommitted,
+    );
+
+    return {
         repository,
+        publisher,
         service: new StockLedgerService(
             repository,
             products,
-            sites
-        )
+            sites,
+            publisher,
+        ),
     };
 }
 
@@ -177,4 +203,43 @@ test('idempotent replay reports the current ledger balance', async () => {
     const replay = await service.recordMovement(actor, input);
     assert.equal(replay.replayed, true);
     assert.equal(replay.onHand, 15);
+});
+
+
+test('publishes one stock change only after the transaction commits', async () => {
+    const { publisher, service } = setup();
+
+    await service.recordMovement(actor, input);
+
+    assert.equal(publisher.changes.length, 1);
+    assert.deepEqual(publisher.changes[0], {
+        tenantId: actor.tenantId,
+        siteId: input.siteId,
+        skuId: input.skuId,
+    });
+    assert.deepEqual(publisher.commitStates, [true]);
+});
+
+test('does not publish another notification for an idempotent replay', async () => {
+    const { publisher, service } = setup();
+
+    await service.recordMovement(actor, input);
+    await service.recordMovement(actor, input);
+
+    assert.equal(publisher.changes.length, 1);
+    assert.deepEqual(publisher.commitStates, [true]);
+});
+
+test('does not publish a notification when the transaction fails', async () => {
+    const { publisher, service } = setup();
+
+    await assert.rejects(
+        service.recordMovement(actor, {
+            ...input,
+            quantityDelta: -1,
+        }),
+        InsufficientStockError,
+    );
+
+    assert.equal(publisher.changes.length, 0);
 });

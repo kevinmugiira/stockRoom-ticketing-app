@@ -4,6 +4,10 @@ import type { SiteContract} from '../../contracts/site.contract.js';
 import type { StockLedgerRepository, StockLedgerTransaction } from './stock-ledger.port.js';
 import { IdempotencyConflictError, InsufficientStockError, InvalidMovementError, SiteAccessDeniedError, StockNotFoundError, UnsupportedMovementSourceError } from './stock-ledger.errors.js';
 import type { RecordStockMovementInput, RecordStockMovementResult } from './stock-movement.js';
+import {
+    noOpStockChangePublisher,
+    type StockChangePublisher,
+} from '../../contracts/stock-change-publisher.contract.js';
 
 
 /** 
@@ -48,12 +52,36 @@ export class StockLedgerService {
         private readonly repository: StockLedgerRepository,
         private readonly products: ProductContract,
         private readonly sites: SiteContract,
+        private readonly stockChangePublisher: StockChangePublisher = noOpStockChangePublisher,
     ) {}
 
     // record a stock movement in the ledger
-    async recordMovement(actor: AuthenticatedActor, input: RecordStockMovementInput): Promise<RecordStockMovementResult> {
-        return this.repository.transaction((tx) => this.recordMovementInTransaction(actor, input, tx));
-    }
+    async recordMovement(
+            actor: AuthenticatedActor,
+            input: RecordStockMovementInput,
+        ): Promise<RecordStockMovementResult> {
+            const result = await this.repository.transaction(
+                (tx) => this.recordMovementInTransaction(actor, input, tx)
+            );
+
+            // Publish only after the database transaction has committed.
+            // An idempotent replay does not represent a new stock change.
+            if (!result.replayed) {
+                try {
+                    this.stockChangePublisher.publish({
+                        tenantId: result.movement.tenantId,
+                        siteId: result.movement.siteId,
+                        skuId: result.movement.skuId,
+                    });
+                } catch {
+                    // A notification failure must not turn a committed
+                    // stock movement into a failed API operation.
+                    console.error('Failed to publish stock change notification.');
+                }
+            }
+
+            return result;
+        }
 
     /** Append a movement using a caller-owned transaction. The caller must commit or roll back it. */
     async recordMovementInTransaction(

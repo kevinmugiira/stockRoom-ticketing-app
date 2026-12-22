@@ -4,6 +4,10 @@ import type { StockLedgerRepository, StockLedgerTransaction } from '../stock-mov
 import type { StockLedgerService } from '../stock-movements/stocke-ledger.service.js';
 import { IdempotencyConflictError } from '../stock-movements/stock-ledger.errors.js';
 import { OverReceiptError, PurchaseOrderNotFoundError, ReceivingPermissionDeniedError, ReceivingSiteForbiddenError, ReceivingValidationError } from './purchase-receiving.errors.js';
+import {
+    noOpStockChangePublisher,
+    type StockChangePublisher,
+} from '../../contracts/stock-change-publisher.contract.js';
 
 export interface ReceivePurchaseOrderLineInput {
     readonly purchaseOrderLineId: string;
@@ -72,7 +76,11 @@ export interface ReceivedOrderLine {
 }
 
 export class PurchaseReceivingService {
-    constructor(private readonly repository: StockLedgerRepository, private readonly ledger: StockLedgerService) {}
+    constructor(
+        private readonly repository: StockLedgerRepository,
+        private readonly ledger: StockLedgerService,
+        private readonly stockChangePublisher: StockChangePublisher = noOpStockChangePublisher,
+    ) {}
 
     async getPurchaseOrder(actor: AuthenticatedActor, purchaseOrderId: string) {
         assertReceiver(actor);
@@ -129,7 +137,7 @@ export class PurchaseReceivingService {
         if ((!Array.isArray(input.lines) || input.lines.length === 0) && (!Array.isArray(input.sets) || input.sets.length === 0))
             throw new ReceivingValidationError('At least one receipt line or set is required.');
 
-        return this.repository.transaction(async (tx) => {
+        const transactionResult = await this.repository.transaction(async (tx) => {
             // Lock ordering is request key -> order -> ascending PO lines -> ledger idempotency/balance.
             await tx.lockIdempotencyKey(actor.tenantId, `purchase-receipt:${requestKey}`);
             const orderResult = await tx.query<PurchaseOrderRow>(`
@@ -225,8 +233,23 @@ export class PurchaseReceivingService {
             `, [tenantId, requestKey]);
             const prior = priorResult.rows[0];
             if (prior) {
-                if (prior.requestFingerprint !== requestFingerprint) throw new IdempotencyConflictError();
-                return this.receiptResponse(tx, tenantId, prior.id, prior.challanNumber, orderId, siteId, prior.receivedAt);
+                if (prior.requestFingerprint !== requestFingerprint) {
+                    throw new IdempotencyConflictError();
+                }
+
+                return {
+                    response: await this.receiptResponse(
+                        tx,
+                        tenantId,
+                        prior.id,
+                        prior.challanNumber,
+                        orderId,
+                        siteId,
+                        prior.receivedAt,
+                    ),
+                    replayed: true,
+                    affectedSkuIds: [] as string[],
+                };
             }
 
             if (order.status !== 'APPROVED' && order.status !== 'PARTIALLY_RECEIVED' && order.status !== 'RECEIVED') {
@@ -279,8 +302,36 @@ export class PurchaseReceivingService {
             const fullyReceived = orderTotals.rows.length > 0 && orderTotals.rows.every((line) => Number(line.quantityReceived) >= line.quantityOrdered);
             await tx.query(`UPDATE "PurchaseOrder" SET "status" = $3 WHERE "tenantId" = $1 AND "id" = $2`, [tenantId, orderId, fullyReceived ? 'RECEIVED' : 'PARTIALLY_RECEIVED']);
 
-            return this.receiptResponse(tx, tenantId, receipt.id, challanNumber, orderId, siteId, receipt.receivedAt);
+            return {
+                response: await this.receiptResponse(
+                    tx,
+                    tenantId,
+                    receipt.id,
+                    challanNumber,
+                    orderId,
+                    siteId,
+                    receipt.receivedAt,
+                ),
+                replayed: false,
+                affectedSkuIds: [...new Set(planned.map((line) => String(line.skuId)))],
+            };
         });
+
+        if (!transactionResult.replayed) {
+            for (const skuId of transactionResult.affectedSkuIds) {
+                try {
+                    this.stockChangePublisher.publish({
+                        tenantId: actor.tenantId,
+                        siteId: transactionResult.response.receipt.siteId,
+                        skuId,
+                    });
+                } catch {
+                    console.error('Failed to publish stock change notification.');
+                }
+            }
+        }
+
+        return transactionResult.response;
     }
 
     private async receiptResponse(tx: StockLedgerTransaction, tenantId: number, receiptId: number, challanNumber: string, orderId: number, siteId: string, receivedAt: Date) {
