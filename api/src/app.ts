@@ -7,6 +7,8 @@ import type { PurchaseReceivingService, ReceivePurchaseOrderInput } from './modu
 import { PurchaseReceivingError } from './modules/purchase-receiving/purchase-receiving.errors.js';
 import type { AuthenticationService } from './modules/auth/authentication.service.js';
 import { AuthenticationError } from './modules/auth/authentication.service.js';
+import swaggerUi from 'swagger-ui-express';
+import { resolve } from 'node:path';
 
 export interface ApiDependencies {
     readonly ledger: Pick<StockLedgerService, 'getOnHand' | 'getStockBySite'>;
@@ -25,6 +27,28 @@ export function createApiApp(dependencies: ApiDependencies) {
         callback(null, allowedOrigins.has(origin));
     } }));
     app.use(express.json());
+
+        // Serve the OpenAPI specification as a raw YAML document.
+    const openApiFile = resolve(process.cwd(), 'docs', 'openapi.yaml');
+
+    app.get('/api/docs/openapi.yaml', (_req, res, next) => {
+        res.type('application/yaml');
+        res.sendFile(openApiFile, (error) => {
+            if (error) next(error);
+        });
+    });
+
+    // Interactive API documentation.
+    app.use(
+        '/api/docs',
+        swaggerUi.serve,
+        swaggerUi.setup(undefined, {
+            swaggerOptions: {
+                url: '/api/docs/openapi.yaml',
+            },
+            customSiteTitle: 'StockRoom API Documentation',
+        }),
+    );
 
     app.post('/api/v1/auth/login', async (req, res, next) => {
         try {

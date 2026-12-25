@@ -1,0 +1,628 @@
+openapi: 3.1.0
+info:
+  title: StockRoom API
+  version: 1.0.0
+  description: |
+    API for StockRoom inventory visibility, authentication, and purchase receiving.
+    HTTP authentication uses short-lived Bearer tokens. The authenticated actor's
+    tenant, user, role, and site assignments are resolved by the API and must not
+    be supplied as trusted request-body fields.
+servers:
+  - url: https://stockroom-api.onrender.com
+    description: Render staging (confirm the actual hostname after deployment)
+  - url: http://localhost:4000
+    description: Local development
+
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Stock
+  - name: Purchase Receiving
+
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Check API, database, and Redis availability
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: API and dependencies are available
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  nodeVersion:
+                    type: string
+                  redisCheck:
+                    description: Redis connectivity check result
+                required: [status]
+        '503':
+          description: API or a required dependency is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnavailableError'
+
+  /api/v1/health:
+    get:
+      tags: [Health]
+      summary: Versioned health check
+      operationId: getVersionedHealth
+      security: []
+      responses:
+        '200':
+          description: API and dependencies are available
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  nodeVersion:
+                    type: string
+                  redisCheck:
+                    description: Redis connectivity check result
+                required: [status]
+        '503':
+          description: API or a required dependency is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnavailableError'
+
+  /api/v1/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate a user
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: operator@example.com
+              password: string
+              tenantCode: KASHVI
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Credentials or active company membership are invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Authentication is not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/stock/{skuId}/sites/{siteId}/on-hand:
+    get:
+      tags: [Stock]
+      summary: Get on-hand quantity for a SKU at a site
+      operationId: getOnHand
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: skuId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: siteId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: On-hand quantity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  onHand:
+                    type: integer
+                  required: [onHand]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/stock:
+    get:
+      tags: [Stock]
+      summary: Get stock balances across active sites and in-transit quantities
+      operationId: getStockBySite
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: productId
+          in: query
+          required: true
+          description: SKU identifier
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Stock balances and in-transit quantities
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockOverview'
+        '400':
+          description: Required query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/purchase-orders/{purchaseOrderId}:
+    get:
+      tags: [Purchase Receiving]
+      summary: Get a purchase order and its receiving progress
+      operationId: getPurchaseOrder
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: purchaseOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Purchase order and line-level receiving totals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Role or site is not permitted to access this purchase order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Purchase order was not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/purchase-orders/{purchaseOrderId}/receipts:
+    post:
+      tags: [Purchase Receiving]
+      summary: Record a goods receipt against a purchase order
+      operationId: receivePurchaseOrder
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: purchaseOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiptRequest'
+      responses:
+        '201':
+          description: Goods receipt recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptResponse'
+        '400':
+          description: Invalid receipt request or purchase-order status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Role or site is not permitted to receive stock
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Purchase order was not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Over-receipt, idempotency conflict, or duplicate receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/receipts:
+    post:
+      tags: [Purchase Receiving]
+      summary: Record a goods receipt using the versioned receipt endpoint
+      operationId: createReceipt
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ReceiptRequest'
+                - type: object
+                  properties:
+                    purchaseOrderId:
+                      type: string
+                  required: [purchaseOrderId]
+            example:
+              purchaseOrderId: '2'
+              challanNumber: CHALLAN-004
+              idempotencyKey: receipt-request-004
+              lines:
+                - purchaseOrderLineId: '2'
+                  skuId: '1'
+                  quantityPieces: 2
+      responses:
+        '201':
+          description: Goods receipt recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptResponse'
+        '400':
+          description: Invalid receipt request or missing purchaseOrderId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Role or site is not permitted to receive stock
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Purchase order was not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Over-receipt, idempotency conflict, or duplicate receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived access token returned by the login endpoint.
+
+  schemas:
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+        tenantCode:
+          type: string
+          minLength: 1
+      required: [email, password, tenantCode]
+
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          const: Bearer
+        expiresIn:
+          type: integer
+          description: Token lifetime in seconds.
+          const: 900
+        actor:
+          $ref: '#/components/schemas/AuthenticatedActor'
+      required: [accessToken, tokenType, expiresIn, actor]
+
+    AuthenticatedActor:
+      type: object
+      properties:
+        userId:
+          type: string
+        tenantId:
+          type: string
+        role:
+          type: string
+        siteIds:
+          type: array
+          items:
+            type: string
+      required: [userId, tenantId, role, siteIds]
+
+    StockOverview:
+      type: object
+      properties:
+        productId:
+          type: string
+        sites:
+          type: array
+          items:
+            type: object
+            properties:
+              siteId:
+                type: string
+              onHand:
+                type: integer
+            required: [siteId, onHand]
+        inTransit:
+          type: array
+          items:
+            type: object
+            properties:
+              transferId:
+                type: string
+              fromSiteId:
+                type: string
+              toSiteId:
+                type: string
+              quantity:
+                type: integer
+            required: [transferId, fromSiteId, toSiteId, quantity]
+      required: [productId, sites, inTransit]
+
+    PurchaseOrder:
+      type: object
+      properties:
+        id:
+          type: string
+        orderNumber:
+          type: string
+        siteId:
+          type: string
+        status:
+          type: string
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              purchaseOrderLineId:
+                type: string
+              skuId:
+                type: string
+              season:
+                type: [string, 'null']
+              quantityOrdered:
+                type: integer
+              quantityReceived:
+                type: integer
+              quantityOutstanding:
+                type: integer
+            required:
+              - purchaseOrderLineId
+              - skuId
+              - season
+              - quantityOrdered
+              - quantityReceived
+              - quantityOutstanding
+        quantityOrdered:
+          type: integer
+        quantityReceived:
+          type: integer
+        quantityOutstanding:
+          type: integer
+      required:
+        - id
+        - orderNumber
+        - siteId
+        - status
+        - lines
+        - quantityOrdered
+        - quantityReceived
+        - quantityOutstanding
+
+    ReceiptRequest:
+      type: object
+      properties:
+        challanNumber:
+          type: string
+          minLength: 1
+        idempotencyKey:
+          type: string
+          minLength: 1
+        purchaseOrderId:
+          type: string
+        lines:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              purchaseOrderLineId:
+                type: string
+              skuId:
+                type: string
+              quantityPieces:
+                type: integer
+                minimum: 1
+            required: [purchaseOrderLineId, skuId, quantityPieces]
+        sets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              packDefinitionId:
+                type: string
+              quantitySets:
+                type: integer
+                minimum: 1
+            required: [packDefinitionId, quantitySets]
+      required: [challanNumber, idempotencyKey]
+      anyOf:
+        - properties:
+            lines:
+              type: array
+              minItems: 1
+          required: [lines]
+        - properties:
+            sets:
+              type: array
+              minItems: 1
+          required: [sets]
+      description: |
+        At least one non-empty lines or sets array is required.
+        Both may be supplied together.
+
+    ReceiptResponse:
+      type: object
+      properties:
+        receipt:
+          type: object
+          properties:
+            id:
+              type: string
+            challanNumber:
+              type: string
+            purchaseOrderId:
+              type: string
+            siteId:
+              type: string
+            receivedAt:
+              type: string
+              format: date-time
+          required: [id, challanNumber, purchaseOrderId, siteId, receivedAt]
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              purchaseOrderLineId:
+                type: string
+              skuId:
+                type: string
+              quantityOrdered:
+                type: integer
+              previouslyReceived:
+                type: integer
+              newlyReceived:
+                type: integer
+              quantityReceived:
+                type: integer
+              quantityOutstanding:
+                type: integer
+              season:
+                type: [string, 'null']
+              setReceipts:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    packDefinitionId:
+                      type: string
+                    quantitySets:
+                      type: integer
+                  required: [packDefinitionId, quantitySets]
+            required:
+              - purchaseOrderLineId
+              - skuId
+              - quantityOrdered
+              - previouslyReceived
+              - newlyReceived
+              - quantityReceived
+              - quantityOutstanding
+              - season
+              - setReceipts
+      required: [receipt, lines]
+
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required: [code, message]
+
+    UnavailableError:
+      type: object
+      properties:
+        status:
+          type: string
+          const: unavailable
+      required: [status]
+
+  responses:
+    Unauthorized:
+      description: Authentication is required or the token is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The requested SKU or site was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
