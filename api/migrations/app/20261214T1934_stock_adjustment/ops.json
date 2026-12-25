@@ -1,0 +1,695 @@
+[
+  {
+    "id": "table.StockAdjustment",
+    "label": "Create table \"StockAdjustment\"",
+    "summary": "Creates table \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"StockAdjustment\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"StockAdjustment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"StockAdjustment\"",
+        "sql": "CREATE TABLE \"public\".\"StockAdjustment\" (\n  \"approvedAt\" timestamptz(3),\n  \"approvedByMembershipId\" int4,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"createdByMembershipId\" int4 NOT NULL,\n  \"id\" SERIAL NOT NULL,\n  \"note\" text,\n  \"postedAt\" timestamptz(3),\n  \"quantityDelta\" int4 NOT NULL,\n  \"reason\" text NOT NULL,\n  \"siteId\" int4 NOT NULL,\n  \"skuId\" int4 NOT NULL,\n  \"status\" text DEFAULT 'PENDING' NOT NULL,\n  \"tenantId\" int4 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"StockAdjustment_reason_check_db20338f\" CHECK (\"reason\" IN ('DAMAGED', 'STAINED', 'THEFT_SUSPECTED', 'MISCOUNT', 'FOUND', 'SAMPLE', 'OTHER')),\n  CONSTRAINT \"StockAdjustment_status_check_2ee21dc8\" CHECK (\"status\" IN ('PENDING', 'APPROVED', 'REJECTED', 'POSTED'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"StockAdjustment\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"StockAdjustment\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "unique.StockAdjustment.StockAdjustment_tenantId_id_key",
+    "label": "Add unique constraint on \"StockAdjustment\" (tenantId, id)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "StockAdjustment_tenantId_id_key",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"StockAdjustment_tenantId_id_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_id_key",
+          "public",
+          "\"public\".\"StockAdjustment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"StockAdjustment_tenantId_id_key\" on \"StockAdjustment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"StockAdjustment_tenantId_id_key\"",
+        "sql": "ALTER TABLE \"public\".\"StockAdjustment\" ADD CONSTRAINT \"StockAdjustment_tenantId_id_key\" UNIQUE (\"tenantId\", \"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"StockAdjustment_tenantId_id_key\" exists on (tenantId, id)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_id_key",
+          "public",
+          "\"public\".\"StockAdjustment\"",
+          "u",
+          "[\"tenantId\",\"id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.StockAdjustment.StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15",
+    "label": "Create index \"StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15\"",
+        "sql": "CREATE INDEX \"StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15\" ON \"public\".\"StockAdjustment\" (\"tenantId\", \"approvedByMembershipId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15\" exists on \"StockAdjustment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_approvedByMembershipId_idx_10bcfc15\"",
+          "i",
+          "I",
+          "\"public\".\"StockAdjustment\"",
+          "btree",
+          "[\"tenantId\",\"approvedByMembershipId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.StockAdjustment.StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85",
+    "label": "Create index \"StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85\"",
+        "sql": "CREATE INDEX \"StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85\" ON \"public\".\"StockAdjustment\" (\"tenantId\", \"createdByMembershipId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85\" exists on \"StockAdjustment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_createdByMembershipId_idx_a4d81e85\"",
+          "i",
+          "I",
+          "\"public\".\"StockAdjustment\"",
+          "btree",
+          "[\"tenantId\",\"createdByMembershipId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.StockAdjustment.StockAdjustment_tenantId_idx_c93ed4f1",
+    "label": "Create index \"StockAdjustment_tenantId_idx_c93ed4f1\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "StockAdjustment_tenantId_idx_c93ed4f1",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"StockAdjustment_tenantId_idx_c93ed4f1\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_idx_c93ed4f1\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"StockAdjustment_tenantId_idx_c93ed4f1\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"StockAdjustment_tenantId_idx_c93ed4f1\"",
+        "sql": "CREATE INDEX \"StockAdjustment_tenantId_idx_c93ed4f1\" ON \"public\".\"StockAdjustment\" (\"tenantId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"StockAdjustment_tenantId_idx_c93ed4f1\" exists on \"StockAdjustment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_idx_c93ed4f1\"",
+          "i",
+          "I",
+          "\"public\".\"StockAdjustment\"",
+          "btree",
+          "[\"tenantId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.StockAdjustment.StockAdjustment_tenantId_siteId_idx_92612eaf",
+    "label": "Create index \"StockAdjustment_tenantId_siteId_idx_92612eaf\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "StockAdjustment_tenantId_siteId_idx_92612eaf",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"StockAdjustment_tenantId_siteId_idx_92612eaf\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_siteId_idx_92612eaf\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"StockAdjustment_tenantId_siteId_idx_92612eaf\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"StockAdjustment_tenantId_siteId_idx_92612eaf\"",
+        "sql": "CREATE INDEX \"StockAdjustment_tenantId_siteId_idx_92612eaf\" ON \"public\".\"StockAdjustment\" (\"tenantId\", \"siteId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"StockAdjustment_tenantId_siteId_idx_92612eaf\" exists on \"StockAdjustment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_siteId_idx_92612eaf\"",
+          "i",
+          "I",
+          "\"public\".\"StockAdjustment\"",
+          "btree",
+          "[\"tenantId\",\"siteId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.StockAdjustment.StockAdjustment_tenantId_siteId_status_idx_35fb9b90",
+    "label": "Create index \"StockAdjustment_tenantId_siteId_status_idx_35fb9b90\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "StockAdjustment_tenantId_siteId_status_idx_35fb9b90",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"StockAdjustment_tenantId_siteId_status_idx_35fb9b90\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_siteId_status_idx_35fb9b90\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"StockAdjustment_tenantId_siteId_status_idx_35fb9b90\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"StockAdjustment_tenantId_siteId_status_idx_35fb9b90\"",
+        "sql": "CREATE INDEX \"StockAdjustment_tenantId_siteId_status_idx_35fb9b90\" ON \"public\".\"StockAdjustment\" (\"tenantId\", \"siteId\", \"status\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"StockAdjustment_tenantId_siteId_status_idx_35fb9b90\" exists on \"StockAdjustment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_siteId_status_idx_35fb9b90\"",
+          "i",
+          "I",
+          "\"public\".\"StockAdjustment\"",
+          "btree",
+          "[\"tenantId\",\"siteId\",\"status\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.StockAdjustment.StockAdjustment_tenantId_skuId_idx_a3ff408f",
+    "label": "Create index \"StockAdjustment_tenantId_skuId_idx_a3ff408f\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "StockAdjustment_tenantId_skuId_idx_a3ff408f",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"StockAdjustment_tenantId_skuId_idx_a3ff408f\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_skuId_idx_a3ff408f\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"StockAdjustment_tenantId_skuId_idx_a3ff408f\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"StockAdjustment_tenantId_skuId_idx_a3ff408f\"",
+        "sql": "CREATE INDEX \"StockAdjustment_tenantId_skuId_idx_a3ff408f\" ON \"public\".\"StockAdjustment\" (\"tenantId\", \"skuId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"StockAdjustment_tenantId_skuId_idx_a3ff408f\" exists on \"StockAdjustment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_skuId_idx_a3ff408f\"",
+          "i",
+          "I",
+          "\"public\".\"StockAdjustment\"",
+          "btree",
+          "[\"tenantId\",\"skuId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.StockAdjustment.StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3",
+    "label": "Create index \"StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3\"",
+        "sql": "CREATE INDEX \"StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3\" ON \"public\".\"StockAdjustment\" (\"tenantId\", \"skuId\", \"siteId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3\" exists on \"StockAdjustment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"StockAdjustment_tenantId_skuId_siteId_idx_ccf83ee3\"",
+          "i",
+          "I",
+          "\"public\".\"StockAdjustment\"",
+          "btree",
+          "[\"tenantId\",\"skuId\",\"siteId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.StockAdjustment.StockAdjustment_tenantId_fkey",
+    "label": "Add foreign key \"StockAdjustment_tenantId_fkey\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "StockAdjustment_tenantId_fkey",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"StockAdjustment_tenantId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"StockAdjustment_tenantId_fkey\" on \"StockAdjustment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"StockAdjustment_tenantId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"StockAdjustment\"\nADD CONSTRAINT \"StockAdjustment_tenantId_fkey\"\nFOREIGN KEY (\"tenantId\")\nREFERENCES \"public\".\"Tenant\" (\"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"StockAdjustment_tenantId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\"",
+          "f",
+          "[\"tenantId\"]",
+          "\"public\".\"Tenant\"",
+          "[\"id\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.StockAdjustment.StockAdjustment_tenantId_skuId_fkey",
+    "label": "Add foreign key \"StockAdjustment_tenantId_skuId_fkey\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "StockAdjustment_tenantId_skuId_fkey",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"StockAdjustment_tenantId_skuId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_skuId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"StockAdjustment_tenantId_skuId_fkey\" on \"StockAdjustment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"StockAdjustment_tenantId_skuId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"StockAdjustment\"\nADD CONSTRAINT \"StockAdjustment_tenantId_skuId_fkey\"\nFOREIGN KEY (\"tenantId\", \"skuId\")\nREFERENCES \"public\".\"Sku\" (\"tenantId\", \"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"StockAdjustment_tenantId_skuId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_skuId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\"",
+          "f",
+          "[\"tenantId\",\"skuId\"]",
+          "\"public\".\"Sku\"",
+          "[\"tenantId\",\"id\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.StockAdjustment.StockAdjustment_tenantId_siteId_fkey",
+    "label": "Add foreign key \"StockAdjustment_tenantId_siteId_fkey\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "StockAdjustment_tenantId_siteId_fkey",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"StockAdjustment_tenantId_siteId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_siteId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"StockAdjustment_tenantId_siteId_fkey\" on \"StockAdjustment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"StockAdjustment_tenantId_siteId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"StockAdjustment\"\nADD CONSTRAINT \"StockAdjustment_tenantId_siteId_fkey\"\nFOREIGN KEY (\"tenantId\", \"siteId\")\nREFERENCES \"public\".\"Site\" (\"tenantId\", \"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"StockAdjustment_tenantId_siteId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_siteId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\"",
+          "f",
+          "[\"tenantId\",\"siteId\"]",
+          "\"public\".\"Site\"",
+          "[\"tenantId\",\"id\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.StockAdjustment.StockAdjustment_tenantId_createdByMembershipId_fkey",
+    "label": "Add foreign key \"StockAdjustment_tenantId_createdByMembershipId_fkey\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "StockAdjustment_tenantId_createdByMembershipId_fkey",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"StockAdjustment_tenantId_createdByMembershipId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_createdByMembershipId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"StockAdjustment_tenantId_createdByMembershipId_fkey\" on \"StockAdjustment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"StockAdjustment_tenantId_createdByMembershipId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"StockAdjustment\"\nADD CONSTRAINT \"StockAdjustment_tenantId_createdByMembershipId_fkey\"\nFOREIGN KEY (\"tenantId\", \"createdByMembershipId\")\nREFERENCES \"public\".\"StaffMembership\" (\"tenantId\", \"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"StockAdjustment_tenantId_createdByMembershipId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_createdByMembershipId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\"",
+          "f",
+          "[\"tenantId\",\"createdByMembershipId\"]",
+          "\"public\".\"StaffMembership\"",
+          "[\"tenantId\",\"id\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.StockAdjustment.StockAdjustment_tenantId_approvedByMembershipId_fkey",
+    "label": "Add foreign key \"StockAdjustment_tenantId_approvedByMembershipId_fkey\" on \"StockAdjustment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "StockAdjustment_tenantId_approvedByMembershipId_fkey",
+        "table": "StockAdjustment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"StockAdjustment_tenantId_approvedByMembershipId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_approvedByMembershipId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"StockAdjustment_tenantId_approvedByMembershipId_fkey\" on \"StockAdjustment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"StockAdjustment_tenantId_approvedByMembershipId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"StockAdjustment\"\nADD CONSTRAINT \"StockAdjustment_tenantId_approvedByMembershipId_fkey\"\nFOREIGN KEY (\"tenantId\", \"approvedByMembershipId\")\nREFERENCES \"public\".\"StaffMembership\" (\"tenantId\", \"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"StockAdjustment_tenantId_approvedByMembershipId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "StockAdjustment_tenantId_approvedByMembershipId_fkey",
+          "public",
+          "\"public\".\"StockAdjustment\"",
+          "f",
+          "[\"tenantId\",\"approvedByMembershipId\"]",
+          "\"public\".\"StaffMembership\"",
+          "[\"tenantId\",\"id\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  }
+]
