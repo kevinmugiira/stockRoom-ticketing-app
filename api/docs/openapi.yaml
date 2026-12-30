@@ -1,4 +1,4 @@
-openapi: 3.1.0
+﻿openapi: 3.1.0
 info:
   title: StockRoom API
   version: 1.0.0
@@ -8,8 +8,8 @@ info:
     tenant, user, role, and site assignments are resolved by the API and must not
     be supplied as trusted request-body fields.
 servers:
-  - url: https://stockroom-api.onrender.com
-    description: Render staging (confirm the actual hostname after deployment)
+  - url: https://stockroom-api-cbqq.onrender.com
+    description: Render Phase 1 API
   - url: http://localhost:4000
     description: Local development
 
